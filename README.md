@@ -12,6 +12,11 @@ Free calculators for everyone, by [EknathaLabs](https://eknathalabs.com). *Ganak
 - Sliders, currency prefixes and live digit grouping on the inputs. Default amounts follow the chosen currency (India-only tools such as income tax default to ₹ and lakh/crore).
 - Animated charts with hover and keyboard tooltips, a Compare mode (scenario A vs B) and named saved scenarios kept on the device.
 - Plain-language "What does this mean?", worked example and assumptions under each result, and short caution notes on high-risk tools.
+- One plain-language sentence under every result ("Over 20 years you would repay ₹53.98 L ..."), what-if nudges, an odometer-style result, a sticky result bar on mobile, and a restrained celebration when a goal is met.
+- Result actions: copy, share as image (1200x630 card) or WhatsApp, CSV, print. Every PDF, image, CSV and print carries a Ganaka watermark.
+- Loan and SIP calculators: Play the schedule, bank-style amortization export (monthly, with yearly roll-up), inflation toggle ("in today's money"), rounding and precision control, and a visible assumptions diff against the defaults.
+- Smart inputs (type `5L`, `2cr`, `1.5k`), scroll-driven reveals, page transitions between calculators and variable-font micro-animations, all off under reduced motion.
+- Open Graph preview image for every calculator (`assets/og/`).
 - Print / Save as PDF gives a clean report with an inputs summary, a watermark and a footer.
 - Accessible by design: keyboard, screen reader announcements, visible focus, reduced-motion support and an Animations switch in Settings.
 
@@ -40,7 +45,10 @@ Requires Node 18 or newer. There are no npm dependencies. Set `GANAKA_BASE` if t
 | `_build/src/c-*.js` | The calculators, one file per category |
 | `_build/src/i18n.js` | Interface strings in six languages (new strings are English first; other languages fall back to English until translated) |
 | `_build/src/content.js` | `G.INFO` (meaning, assumptions, one-line result sentence per calculator) and `G.CAUTION` (caution groups and which calculators use them) |
+| `_build/src/say.js` | Result sentences for calculators without one in `G.INFO`, and the what-if nudge engine |
+| `_build/src/extras.js` | Amortization/growth schedules, inflation settings and explainer cards |
 | `_build/src/app.js`, `app.css` | The interface |
+| `_build/og.js` | Dev-only: regenerates `assets/og/*.png` (needs the server running; compress afterwards) |
 | `_build/build.js` | Generates one stub page per calculator (title, description, formula, structured data) so each is crawlable, then the sitemap, manifest and service worker |
 
 ### Adding a calculator
@@ -58,6 +66,8 @@ node tests/test-ui.js                # every calculator renders with defaults, s
 node tests/test-audit.js             # overflow at 5 widths x 3 themes x 3 languages, contrast, keyboard, fonts, offline
 node tests/test-interact.js          # comma input, errors, rows editor, no code execution, routing, copy link
 node tests/fuzz.js                   # 17,850 random and extreme inputs: no crashes, no hangs, no NaN shown
+node tests/test-features.js         # sentences, nudges, exports and watermark, share, play, inflation, rounding, smart input
+node tests/test-visual.js            # screenshot diff vs tests/visual (Linux Chromium baselines; --update to regenerate; needs sharp)
 node tests/dump.js > tests/dump.json && python3 tests/ref.py   # 414 checks against independent Python implementations
 ```
 
@@ -71,4 +81,4 @@ node tests/dump.js > tests/dump.json && python3 tests/ref.py   # 414 checks agai
 
 ## Licence
 
-Add the licence you prefer. The code has no third-party runtime dependencies. Fonts (Poppins, JetBrains Mono, Noto Sans) are under the SIL Open Font License.
+Add the licence you prefer. The code has no third-party runtime dependencies. Fonts (Poppins, Inter, JetBrains Mono, Noto Sans) are under the SIL Open Font License.
