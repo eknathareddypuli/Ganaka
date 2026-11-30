@@ -3,7 +3,7 @@ const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const SRC=path.join(__dirname,'src'),OUT=path.resolve(process.env.GANAKA_OUT||path.join(__dirname,'..'));
 const BASE=process.env.GANAKA_BASE||'https://ganaka.eknathalabs.com';
 globalThis.G=globalThis.G||{};
-const FILES=['core','c-fin','c-biz','c-health','c-edu','c-math','c-date','c-conv','c-travel','c-tech','content','i18n'];
+const FILES=['core','c-fin','c-biz','c-health','c-edu','c-math','c-date','c-conv','c-travel','c-tech','content','say','extras','i18n'];
 FILES.forEach(f=>require(path.join(SRC,f+'.js')));
 const G=globalThis.G;
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -20,7 +20,7 @@ fs.writeFileSync(path.join(OUT,'app.js'),bundle);fs.writeFileSync(path.join(OUT,
 const FONTS=path.join(OUT,'assets');if(!fs.existsSync(FONTS)){const alt=path.join(__dirname,'assets');if(fs.existsSync(alt))fs.cpSync(alt,FONTS,{recursive:true});else throw new Error('assets/fonts missing');}
 const THEME="(function(){try{var t=localStorage.getItem('el-theme');if(t!=='light'&&t!=='dark'&&t!=='new')t=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)}catch(e){document.documentElement.setAttribute('data-theme','light')}})()";
 const catName=id=>G.CAT_EN[id];
-function page({title,desc,url,body,ld,preload}){return `<!doctype html>
+function page({title,desc,url,body,ld,preload,og}){og=og&&fs.existsSync(path.join(OUT,'assets','og',og+'.png'))?og:'default';return `<!doctype html>
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
@@ -33,7 +33,7 @@ function page({title,desc,url,body,ld,preload}){return `<!doctype html>
 <link rel="manifest" href="/site.webmanifest">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Ganaka by EknathaLabs">
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${url}">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="${BASE}/assets/og/${og}.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${esc(title)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${BASE}/assets/og/${og}.png">
 <script>${THEME}</script>
 <link rel="preload" href="/assets/fonts/poppins-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css?v=${ver}">
@@ -57,7 +57,7 @@ const homeDesc=`${G.CALCS.length} free calculators for finance, tax, health, edu
 const homeBody=`<section class="hero"><h1>Ganaka</h1><p class="lede">Free calculators for everyone. Works offline.</p></section>
 <h2>All ${G.CALCS.length} calculators</h2>
 ${G.CATS.map(c=>`<section class="sec"><h2>${esc(catName(c.id))}</h2><ul>${G.CALCS.filter(x=>x.cat===c.id).map(x=>`<li><a href="/${x.id}/">${esc(x.name)}</a>: ${esc(x.desc)}</li>`).join('')}</ul></section>`).join('\n')}`;
-fs.writeFileSync(path.join(OUT,'index.html'),page({title:'Ganaka: free calculators that work offline | EknathaLabs',desc:homeDesc,url:BASE+'/',body:homeBody,ld:{'@context':'https://schema.org','@type':'WebSite',name:'Ganaka',url:BASE+'/',description:homeDesc,publisher:{'@type':'Organization',name:'EknathaLabs',url:'https://eknathalabs.com/'},potentialAction:{'@type':'SearchAction',target:BASE+'/?q={q}','query-input':'required name=q'}}}));
+fs.writeFileSync(path.join(OUT,'index.html'),page({og:'default',title:'Ganaka: free calculators that work offline | EknathaLabs',desc:homeDesc,url:BASE+'/',body:homeBody,ld:{'@context':'https://schema.org','@type':'WebSite',name:'Ganaka',url:BASE+'/',description:homeDesc,publisher:{'@type':'Organization',name:'EknathaLabs',url:'https://eknathalabs.com/'},potentialAction:{'@type':'SearchAction',target:BASE+'/?q={q}','query-input':'required name=q'}}}));
 fs.writeFileSync(path.join(OUT,'404.html'),fs.readFileSync(path.join(OUT,'index.html'),'utf8').replace('<link rel="canonical" href="'+BASE+'/">',''));
 // calculators
 G.CALCS.forEach(c=>{const url=`${BASE}/${c.id}/`;
@@ -70,14 +70,14 @@ G.CALCS.forEach(c=>{const url=`${BASE}/${c.id}/`;
  const ld=[{'@context':'https://schema.org','@type':'WebApplication',name:c.name,url,description:c.desc,applicationCategory:'UtilitiesApplication',operatingSystem:'Any',offers:{'@type':'Offer',price:'0',priceCurrency:'USD'},isPartOf:{'@type':'WebSite',name:'Ganaka',url:BASE+'/'},publisher:{'@type':'Organization',name:'EknathaLabs',url:'https://eknathalabs.com/'}},
   {'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:[{'@type':'ListItem',position:1,name:'Ganaka',item:BASE+'/'},{'@type':'ListItem',position:2,name:catName(c.cat),item:BASE+'/#'+c.cat},{'@type':'ListItem',position:3,name:c.name,item:url}]}];
  fs.mkdirSync(path.join(OUT,c.id),{recursive:true});
- fs.writeFileSync(path.join(OUT,c.id,'index.html'),page({title:`${c.name} | Ganaka by EknathaLabs`,desc,url,body,ld}));
+ fs.writeFileSync(path.join(OUT,c.id,'index.html'),page({og:c.id,title:`${c.name} | Ganaka by EknathaLabs`,desc,url,body,ld}));
 });
 // sitemap, robots, manifest, icon, sw
 fs.writeFileSync(path.join(OUT,'sitemap.xml'),`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['',...G.CALCS.map(c=>c.id+'/')].map(p=>`<url><loc>${BASE}/${p}</loc></url>`).join('\n')}\n</urlset>\n`);
 fs.writeFileSync(path.join(OUT,'robots.txt'),`User-agent: *\nAllow: /\nSitemap: ${BASE}/sitemap.xml\n`);
 fs.writeFileSync(path.join(OUT,'site.webmanifest'),JSON.stringify({name:'Ganaka',short_name:'Ganaka',description:'Free calculators that work offline',start_url:'/',scope:'/',display:'standalone',background_color:'#fff9ee',theme_color:'#1c1b4b',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}]}));
 fs.writeFileSync(path.join(OUT,'favicon.svg'),`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1c1b4b"/><rect x="6" y="6" width="52" height="52" rx="10" fill="#ffb400"/><path d="${G.MARK}" fill="#1c1b4b"/></svg>\n`);
-const pre=['/','/app.js?v='+ver,'/app.css?v='+ver,'/favicon.svg','/site.webmanifest',...G.CALCS.map(c=>'/'+c.id+'/'),...['poppins-latin-400-normal','poppins-latin-600-normal','poppins-latin-700-normal','poppins-latin-800-normal','jetbrains-mono-latin-400-normal'].map(f=>`/assets/fonts/${f}.woff2`)];
+const pre=['/','/app.js?v='+ver,'/app.css?v='+ver,'/favicon.svg','/site.webmanifest',...G.CALCS.map(c=>'/'+c.id+'/'),...['poppins-latin-400-normal','poppins-latin-600-normal','poppins-latin-700-normal','poppins-latin-800-normal','jetbrains-mono-latin-400-normal','inter-latin-wght-normal'].map(f=>`/assets/fonts/${f}.woff2`)];
 fs.writeFileSync(path.join(OUT,'sw.js'),`const V='ganaka-${ver}',PRE=${JSON.stringify(pre)};
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(PRE)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('ganaka-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
