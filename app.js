@@ -1028,6 +1028,287 @@ def({id:'backup-size',cat:'tech',name:'Backup Storage Calculator',desc:'Storage 
 })(typeof window !== 'undefined' ? (window.G = window.G || {}) : (globalThis.G = globalThis.G || {}));
 
 ;
+/* Ganaka: one plain-language sentence for every calculator, plus "what if" nudges.
+   G.SAY[id](v, o, F) -> sentence built from the real inputs (v) and results (o).
+   F(kind, value) formats a number exactly as the result panel does.
+   G.NUDGE[id](v, A, F) -> [{t: text, s: {fieldId: newValue}}]. A(overrides) re-runs the calculator.
+   English only for now; other languages fall back to English. */
+(function (G) {
+  'use strict';
+  function R(o, i, F) { var r = o.res[i]; if (!r) return ''; return typeof r.value === 'string' ? r.value : F(r.kind, r.value); }
+  function P(o, i, d, F) { var r = o.res[i]; if (!r) return ''; var k = Math.pow(10, d); return F('plain', Math.round(r.value * k) / k); }
+  function lc(s) { return String(s == null ? '' : s).trim().toLowerCase(); }
+  function C(x, F) { return F('cur', x); }
+  function pct(x, F) { return F('pct', x); }
+  var PER = { '12': 'year', '1': 'month', '52': 'week', '365': 'day' };
+
+  G.SAY = {
+    'loan-prepay': function (v, o, F) { return 'Paying ' + C(v.extra, F) + ' extra every month saves about ' + R(o, 0, F) + ' in interest and clears the loan ' + lc(R(o, 1, F)).replace(/\s*\(.*$/, '') + ' sooner.'; },
+    'step-up-sip': function (v, o, F) { return 'Starting at ' + C(v.m, F) + ' a month and raising it ' + v.step + '% every year, ' + v.yrs + ' years could grow to about ' + R(o, 0, F) + ' on ' + R(o, 1, F) + ' invested. This is not guaranteed.'; },
+    'sip-goal': function (v, o, F) { return 'To reach ' + C(v.goal, F) + ' in ' + v.yrs + ' years you would invest about ' + R(o, 0, F) + ' a month, ' + R(o, 1, F) + ' in total.'; },
+    'simple-interest': function (v, o, F) { return 'At ' + v.rate + '% for ' + v.t + ' years, simple interest comes to ' + R(o, 0, F) + ', so you end up with ' + R(o, 1, F) + '.'; },
+    'rd': function (v, o, F) { return 'Depositing ' + C(v.m, F) + ' a month for ' + v.mo + ' months could give about ' + R(o, 0, F) + ', of which ' + R(o, 2, F) + ' is interest.'; },
+    'ppf': function (v, o, F) { return 'Paying in ' + C(v.y, F) + ' a year for ' + v.yrs + ' years could build about ' + R(o, 0, F) + ', with ' + R(o, 2, F) + ' of it from interest.'; },
+    'mortgage': function (v, o, F) { return 'Your monthly payment would be about ' + R(o, 0, F) + '. Over ' + v.yrs + ' years the interest alone adds up to ' + R(o, 5, F) + '.'; },
+    'debt-snowball': function (v, o, F) { var s = o.res[4] && o.res[4].value; return 'The avalanche method clears your debts in ' + R(o, 0, F) + ' and snowball in ' + R(o, 2, F) + '. ' + (s > 0 ? 'Avalanche saves about ' + R(o, 4, F) + ' in interest.' : 'Both methods cost about the same here.'); },
+    'retirement': function (v, o, F) { return 'To retire at ' + v.ret + ' you would need about ' + R(o, 0, F) + '. After your current savings grow, you would still need to invest about ' + R(o, 3, F) + ' a month.'; },
+    'fire': function (v, o, F) { return 'Your FIRE number is about ' + R(o, 0, F) + '. At your current pace you could reach it in about ' + R(o, 1, F) + ' years. You are ' + R(o, 2, F) + ' of the way there.'; },
+    'budget': function (v, o, F) { return 'Of ' + C(v.inc, F) + ', about ' + R(o, 0, F) + ' goes to needs, ' + R(o, 1, F) + ' to wants and ' + R(o, 2, F) + ' to savings.'; },
+    'roi': function (v, o, F) { return 'A ' + (o.res[1].value < 0 ? 'loss' : 'gain') + ' of ' + C(Math.abs(o.res[1].value), F) + ' on ' + C(v.inv, F) + ' is a return of ' + R(o, 0, F) + ', about ' + R(o, 2, F) + ' a year.'; },
+    'inflation': function (v, o, F) { return 'At ' + v.r + '% inflation, what costs ' + C(v.a, F) + ' today could cost about ' + R(o, 0, F) + ' in ' + v.y + ' years. Put another way, ' + C(v.a, F) + ' would then buy only about ' + R(o, 1, F) + ' worth of today\'s goods.'; },
+    'hra': function (v, o, F) { return 'About ' + R(o, 0, F) + ' of your HRA is tax-free each year and ' + R(o, 1, F) + ' is taxable.'; },
+    'gratuity': function (v, o, F) { return 'Your gratuity could be about ' + R(o, 0, F) + ', counting ' + R(o, 1, F) + ' years of service.'; },
+    'epf': function (v, o, F) { return 'If contributions continue until age ' + v.ret + ', your EPF could grow to about ' + R(o, 0, F) + '.'; },
+    'nps': function (v, o, F) { return 'Your NPS could grow to about ' + R(o, 0, F) + '. You could take about ' + R(o, 1, F) + ' as a lump sum and expect roughly ' + R(o, 3, F) + ' a month as pension.'; },
+    'swp': function (v, o, F) { return 'Withdrawing ' + C(v.w, F) + ' a month, your ' + C(v.c, F) + ' would last about ' + R(o, 0, F) + (o.res[2] && o.res[2].value > 0 ? ', with ' + R(o, 2, F) + ' still left at the end.' : '.'); },
+    'rule-of-72': function (v, o, F) { return v.mode === 'rate' ? 'To double your money in ' + v.x + ' years you would need roughly ' + R(o, 0, F) + '% a year.' : 'At ' + v.x + '% a year, money roughly doubles in ' + R(o, 0, F) + ' years.'; },
+    'rent-vs-buy': function (v, o, F) { return o.res[0].label + ' ' + R(o, 0, F) + ' after ' + v.hold + ' years, on these assumptions.'; },
+    'gst': function (v, o, F) { return v.m === 'in' ? 'Of ' + C(v.a, F) + ' including GST at ' + v.r + '%, about ' + R(o, 1, F) + ' is tax and the price before tax is ' + R(o, 0, F) + '.' : 'Adding ' + v.r + '% GST to ' + C(v.a, F) + ' makes the total ' + R(o, 2, F) + ', of which ' + R(o, 1, F) + ' is tax.'; },
+    'discount': function (v, o, F) { return 'You pay ' + R(o, 0, F) + ' and save ' + R(o, 1, F) + ', which is a real discount of ' + R(o, 2, F) + '.'; },
+    'percentage': function (v, o, F) { var r = R(o, 0, F); switch (v.m) { case 'of': return v.x + '% of ' + v.y + ' is ' + r + '.'; case 'is': return v.x + ' is ' + r + ' of ' + v.y + '.'; case 'chg': return 'From ' + v.x + ' to ' + v.y + ' is a change of ' + r + '.'; case 'inc': return v.x + ' increased by ' + v.y + '% is ' + r + '.'; case 'dec': return v.x + ' decreased by ' + v.y + '% is ' + r + '.'; default: return o.res[0].label + ' is ' + r + '.'; } },
+    'ratio': function (v, o, F) { return 'In simplest form the ratio is ' + R(o, 0, F) + '.'; },
+    'profit-margin': function (v, o, F) { return 'You make ' + R(o, 0, F) + ' on each sale, a margin of ' + R(o, 1, F) + ' and a markup of ' + R(o, 2, F) + '.'; },
+    'breakeven': function (v, o, F) { return 'You need to sell about ' + R(o, 0, F) + ' units, or ' + R(o, 1, F) + ' in sales, before you start making a profit.'; },
+    'salary': function (v, o, F) { return 'Earning ' + C(v.a, F) + ' per ' + (PER[v.per] || 'period') + ' works out to about ' + R(o, 1, F) + ' a month, ' + R(o, 2, F) + ' a week and ' + R(o, 4, F) + ' an hour (' + R(o, 0, F) + ' a year).'; },
+    'tip': function (v, o, F) { return 'Each person pays ' + R(o, 0, F) + ', including a tip of ' + R(o, 1, F) + ' on the bill. The total is ' + R(o, 2, F) + '.'; },
+    'currency': function (v, o, F) { return 'At this rate you would receive about ' + R(o, 0, F) + (o.res[2] && o.res[2].value > 0 ? ' after fees.' : '.'); },
+    'commission': function (v, o, F) { return 'You would earn ' + R(o, 0, F) + ' in commission on ' + C(v.s, F) + ' of sales, an effective rate of ' + R(o, 1, F) + '.'; },
+    'invoice': function (v, o, F) { return 'The invoice comes to ' + R(o, 0, F) + ': ' + R(o, 1, F) + ' before tax, less ' + R(o, 2, F) + ' discount, plus ' + R(o, 3, F) + ' tax.'; },
+    'roas': function (v, o, F) { return 'Every rupee, dollar or euro spent on ads brings back about ' + R(o, 0, F) + ' in revenue. You break even at ' + R(o, 2, F) + ', and profit after ad spend is ' + R(o, 3, F) + '.'; },
+    'bmr': function (v, o, F) { return 'Your body burns about ' + R(o, 0, F) + ' calories a day at complete rest.'; },
+    'tdee': function (v, o, F) { return 'To keep your weight steady you need about ' + R(o, 0, F) + ' calories a day. To lose about half a kilo a week, aim for around ' + R(o, 1, F) + '.'; },
+    'ideal-weight': function (v, o, F) { var a = o.res.map(function (r) { return r.value; }); return 'The common formulas suggest roughly ' + F('kg', Math.min.apply(null, a)) + ' to ' + F('kg', Math.max.apply(null, a)) + ' for your height. These are rough guides, not targets.'; },
+    'body-fat': function (v, o, F) { return 'Your estimated body fat is about ' + R(o, 0, F) + '. Tape-measure methods are approximate.'; },
+    'water': function (v, o, F) { return 'A general guide is about ' + R(o, 0, F) + ' litres of water a day, around ' + R(o, 1, F) + ' glasses.'; },
+    'macros': function (v, o, F) { return 'On ' + v.kcal + ' calories a day: about ' + R(o, 0, F) + ' g carbohydrate, ' + R(o, 1, F) + ' g protein and ' + R(o, 2, F) + ' g fat.'; },
+    'whr': function (v, o, F) { return 'Your waist-to-hip ratio is ' + P(o, 0, 2, F) + ', which falls in the ' + lc(R(o, 1, F)) + ' risk band.'; },
+    'hr-zones': function (v, o, F) { return 'Your estimated maximum heart rate is about ' + R(o, 0, F) + ' beats per minute. Your training zones are in the table below.'; },
+    'heat-index': function (v, o, F) { return 'With the humidity, it feels like about ' + P(o, 0, 1, F) + ' °C (' + P(o, 1, 1, F) + ' °F).'; },
+    'due-date': function (v, o, F) { return 'Your estimated due date is ' + R(o, 0, F) + '. Today you would be about ' + R(o, 1, F) + ' along. Only about 1 in 20 babies arrive on the exact date.'; },
+    'pace': function (v, o, F) { return 'That is a pace of ' + R(o, 0, F) + ' per km, or ' + R(o, 1, F) + ' per mile. A 10K at this pace takes about ' + R(o, 5, F) + '.'; },
+    'bsa': function (v, o, F) { return 'Your body surface area is about ' + P(o, 0, 2, F) + ' m².'; },
+    'sleep': function (v, o, F) { return v.m === 'wake' ? 'To wake at ' + v.t + ', try falling asleep at ' + R(o, 1, F) + ' (5 cycles) or ' + R(o, 0, F) + ' (6 cycles).' : 'If you fall asleep at ' + v.t + ', aim to wake at ' + R(o, 1, F) + ' (5 cycles) or ' + R(o, 0, F) + ' (6 cycles).'; },
+    'waist-height': function (v, o, F) { return 'Your waist-to-height ratio is ' + P(o, 0, 2, F) + ', in the ' + lc(R(o, 1, F)) + ' range.'; },
+    'gpa': function (v, o, F) { return 'Your GPA is ' + P(o, 0, 2, F) + ' across ' + P(o, 1, 1, F) + ' credits.'; },
+    'cgpa': function (v, o, F) { return 'Your CGPA is ' + P(o, 0, 2, F) + ' across ' + P(o, 2, 1, F) + ' credits, roughly ' + R(o, 1, F) + ' as a percentage.'; },
+    'cgpa-percent': function (v, o, F) { return 'The converted value is ' + R(o, 0, F) + '. Universities use different rules, so check yours.'; },
+    'weighted-grade': function (v, o, F) { return 'You have ' + R(o, 0, F) + ' so far. You would need about ' + R(o, 2, F) + ' on the remaining part to reach your target.'; },
+    'attendance': function (v, o, F) { return 'Your attendance is ' + R(o, 0, F) + '. You can still miss about ' + R(o, 1, F) + ' more classes and stay above the required ' + v.req + '%.'; },
+    'marks': function (v, o, F) { return 'You scored ' + R(o, 1, F) + ', which is ' + R(o, 0, F) + ' and a ' + lc(R(o, 2, F)) + ' division.'; },
+    'study-planner': function (v, o, F) { return 'You need about ' + P(o, 0, 1, F) + ' hours a day over ' + R(o, 3, F) + ' study days to cover ' + P(o, 1, 1, F) + ' hours of work.'; },
+    'grade-needed': function (v, o, F) { return 'You need about ' + R(o, 0, F) + ' on the final to reach ' + v.goal + '%. Reachable on these numbers: ' + lc(R(o, 1, F)) + '.'; },
+    'calculator': function (v, o, F) { return 'The answer is ' + R(o, 0, F) + '.'; },
+    'scientific': function (v, o, F) { return 'The answer is ' + R(o, 0, F) + '.'; },
+    'fraction': function (v, o, F) { return 'The result is ' + R(o, 0, F) + ' (about ' + P(o, 2, 4, F) + ' as a decimal).'; },
+    'quadratic': function (v, o, F) { return o.res.length > 1 ? 'The solutions are x = ' + R(o, 0, F) + ' and x = ' + R(o, 1, F) + '.' : 'The solution is ' + R(o, 0, F) + '.'; },
+    'linear-system': function (v, o, F) { return 'The two lines cross at x = ' + R(o, 0, F) + ' and y = ' + R(o, 1, F) + '.'; },
+    'graph': function (v, o, F) { return 'Between x = ' + v.x0 + ' and x = ' + v.x1 + ', y goes from about ' + R(o, 0, F) + ' to ' + R(o, 1, F) + '.'; },
+    'prime': function (v, o, F) { return o.res[0].label === 'Prime' ? v.n + ' is a prime number.' : v.n + ' is not prime. Its prime factors are ' + R(o, 1, F) + '.'; },
+    'gcd-lcm': function (v, o, F) { return 'The greatest common divisor is ' + R(o, 0, F) + ' and the least common multiple is ' + R(o, 1, F) + '.'; },
+    'statistics': function (v, o, F) { return 'Across ' + R(o, 3, F) + ' values the mean is ' + R(o, 0, F) + ' and the median is ' + R(o, 1, F) + '. A typical value sits about ' + P(o, 8, 2, F) + ' from the mean.'; },
+    'permutation': function (v, o, F) { return 'Choosing ' + v.r + ' from ' + v.n + ': ' + R(o, 0, F) + ' ways when order does not matter, and ' + R(o, 1, F) + ' when it does.'; },
+    'sequence': function (v, o, F) { return 'Term number ' + v.n + ' is ' + R(o, 0, F) + ', and the first ' + v.n + ' terms add up to ' + R(o, 1, F) + '.'; },
+    'matrix': function (v, o, F) { return 'The determinant of A is ' + R(o, 0, F) + '. Other results are listed below.'; },
+    'roman': function (v, o, F) { return String(v.x) + ' is ' + R(o, 0, F) + '.'; },
+    'random': function (v, o, F) { return 'Your random result is ' + R(o, 0, F) + '. Press Calculate again for a new one.'; },
+    'average': function (v, o, F) { return 'The average is ' + R(o, 0, F) + ' across ' + R(o, 1, F) + ' values.'; },
+    'area-shapes': function (v, o, F) { return 'The area is ' + R(o, 0, F) + (o.res[1] ? ' and the perimeter is ' + R(o, 1, F) : '') + ', in the units you entered.'; },
+    'volume-shapes': function (v, o, F) { return 'The volume is ' + R(o, 0, F) + (o.res[1] ? ' and the surface area is ' + R(o, 1, F) : '') + ', in the units you entered.'; },
+    'pythagoras': function (v, o, F) { return 'The three sides are ' + R(o, 0, F) + ', ' + R(o, 1, F) + ' and ' + R(o, 2, F) + ', and the area is ' + R(o, 3, F) + '.'; },
+    'scientific-notation': function (v, o, F) { return 'In scientific notation that is ' + R(o, 0, F) + '.'; },
+    'date-difference': function (v, o, F) { return 'The gap is ' + R(o, 0, F) + ', or ' + R(o, 1, F) + ' days in total.'; },
+    'date-add': function (v, o, F) { var d = o.res[2] && o.res[2].value; return 'That date is ' + R(o, 0, F) + (typeof d === 'number' ? (d > 0 ? ', which is ' + d + ' days from today.' : d < 0 ? ', which was ' + (-d) + ' days ago.' : ', which is today.') : '.'); },
+    'age': function (v, o, F) { return 'The age is ' + R(o, 0, F) + ', which is ' + R(o, 1, F) + ' days. The next birthday is on ' + R(o, 3, F) + '.'; },
+    'countdown': function (v, o, F) { return o.res[0].label + ' ' + R(o, 0, F) + '.'; },
+    'working-days': function (v, o, F) { return o.res[0].label + ': ' + R(o, 0, F) + (o.res[1] ? ', out of ' + R(o, 1, F) + ' calendar days' : '') + '. Holidays you list are excluded.'; },
+    'day-of-week': function (v, o, F) { return 'That date falls on a ' + R(o, 0, F) + ', in ISO week ' + R(o, 1, F) + '.'; },
+    'time-zone': function (v, o, F) { return 'The converted time is ' + R(o, 0, F) + ', which is ' + R(o, 1, F) + ' in UTC.'; },
+    'time-duration': function (v, o, F) { return 'The total is ' + R(o, 0, F) + ', or ' + P(o, 1, 2, F) + ' hours in decimal.'; },
+    'week-number': function (v, o, F) { return 'There are ' + R(o, 0, F) + ' days (about ' + P(o, 1, 1, F) + ' weeks) to go, and the target is a ' + R(o, 3, F) + '.'; },
+    'unix-time': function (v, o, F) { return 'That moment is ' + R(o, 0, F) + ' in UTC.'; },
+    'unit-converter': function (v, o, F) { return o.res[0].label + ' ' + R(o, 0, F) + '.'; },
+    'number-base': function (v, o, F) { return 'In binary that is ' + R(o, 1, F) + ', in octal ' + R(o, 2, F) + ' and in hexadecimal ' + R(o, 3, F) + '.'; },
+    'color': function (v, o, F) { return R(o, 0, F) + ' is ' + R(o, 1, F) + '. For text on this colour, ' + lc(R(o, 6, F)) + ' reads best.'; },
+    'shoe-size': function (v, o, F) { return 'That is roughly UK/India ' + R(o, 0, F) + ', US men\'s ' + R(o, 1, F) + ', US women\'s ' + R(o, 2, F) + ' and EU ' + R(o, 3, F) + '. Brands vary, so try before you buy.'; },
+    'text-case': function (v, o, F) { return 'Your text has ' + R(o, 0, F) + ' words and ' + R(o, 1, F) + ' characters, ' + (parseFloat(R(o, 5, F)) < 1 ? 'less than a minute to read.' : 'about ' + R(o, 5, F) + ' to read.'); },
+    'fuel-cost': function (v, o, F) { return 'The trip needs about ' + P(o, 1, 1, F) + ' litres of fuel and costs about ' + R(o, 0, F) + ', or ' + R(o, 2, F) + ' per km.'; },
+    'mileage': function (v, o, F) { return 'That is ' + P(o, 0, 1, F) + ' km per litre, or ' + P(o, 1, 1, F) + ' litres per 100 km.'; },
+    'speed-distance-time': function (v, o, F) { return o.res[0].label + ' works out to ' + R(o, 0, F) + '.'; },
+    'trip-split': function (v, o, F) { return 'Splitting ' + R(o, 0, F) + ' equally, each person pays ' + R(o, 1, F) + '. The table shows who should pay whom.'; },
+    'ev-charge': function (v, o, F) { return 'Charging takes about ' + R(o, 0, F) + ' and costs about ' + R(o, 3, F) + '.'; },
+    'fuel-vs-ev': function (v, o, F) { return 'The EV costs about ' + R(o, 4, F) + ' a year to run against ' + R(o, 3, F) + ' for petrol, a saving of about ' + R(o, 0, F) + '.'; },
+    'carbon-trip': function (v, o, F) { return 'This trip adds about ' + P(o, 0, 1, F) + ' kg of CO₂. A tree absorbs roughly that much in ' + P(o, 1, 1, F) + ' years of growth, on average.'; },
+    'uptime-sla': function (v, o, F) { return 'At ' + v.a + '% availability you can be down for ' + R(o, 0, F) + ' a month, or ' + R(o, 1, F) + ' a year.'; },
+    'composite-sla': function (v, o, F) { return 'Together the system is up ' + R(o, 0, F) + ' of the time, which allows about ' + R(o, 1, F) + ' of downtime a year.'; },
+    'error-budget': function (v, o, F) { return 'You have used ' + R(o, 1, F) + ' of your error budget, burning at ' + R(o, 2, F) + ' the planned rate. It would last about ' + R(o, 3, F) + '.'; },
+    'cidr': function (v, o, F) { return R(o, 0, F) + ' has ' + R(o, 4, F) + ' usable addresses, from ' + R(o, 5, F) + ' to ' + R(o, 6, F) + '.'; },
+    'subnet-split': function (v, o, F) { return 'Splitting into ' + R(o, 1, F) + ' subnets (' + R(o, 0, F) + ') leaves ' + R(o, 2, F) + ' usable hosts in each.'; },
+    'transfer-time': function (v, o, F) { return 'At this speed the transfer takes about ' + R(o, 0, F) + '.'; },
+    'bdp': function (v, o, F) { return 'To keep this link full you need a window of about ' + P(o, 1, 1, F) + ' MB in flight.'; },
+    'raid': function (v, o, F) { return v.l + ' gives ' + P(o, 0, 1, F) + ' TB usable out of ' + P(o, 1, 1, F) + ' TB raw. Fault tolerance: ' + lc(R(o, 3, F)) + '. RAID is not a backup.'; },
+    'k8s-resources': function (v, o, F) { return 'You need about ' + R(o, 2, F) + ' node' + (o.res[2].value === 1 ? '' : 's') + ', and ' + R(o, 3, F) + ' is the limiting resource.'; },
+    'cron': function (v, o, F) { return 'This schedule runs ' + R(o, 0, F) + ' times on a day that matches. The next runs are listed below.'; },
+    'password-entropy': function (v, o, F) { return 'This password has about ' + R(o, 0, F) + ' of entropy and is rated ' + lc(R(o, 2, F)) + '. Average brute-force time at your guess rate: ' + R(o, 1, F) + '.'; },
+    'cloud-cost': function (v, o, F) { return 'Your cloud bill is about ' + R(o, 0, F) + ' a month, or ' + R(o, 1, F) + ' a year once growth is included.'; },
+    'littles-law': function (v, o, F) { return 'At this load you need about ' + R(o, 1, F) + ' servers, each handling around ' + P(o, 2, 0, F) + ' requests at peak.'; },
+    'backup-size': function (v, o, F) { return 'You need about ' + P(o, 0, 0, F) + ' GB (' + P(o, 3, 1, F) + ' TB) of storage for ' + R(o, 1, F) + ' full backups and ' + R(o, 2, F) + ' incrementals.'; }
+  };
+  // fallback for any calculator without its own sentence
+  G.sayFor = function (c, v, o, F) {
+    var f = (G.INFO[c.id] && G.INFO[c.id].say) || G.SAY[c.id];
+    if (f) return f(v, o, F);
+    var r = o.res.filter(function (x) { return x.hero; })[0] || o.res[0];
+    return r ? r.label + ': ' + (typeof r.value === 'string' ? r.value : F(r.kind, r.value)) + '.' : null;
+  };
+
+  // ---- what-if nudges: each one re-runs the real formula with one input changed.
+  function ch(A, o0, over, idx) { var o1 = A(over); if (!o1 || !o1.res || !o1.res[idx] || !o0.res[idx]) return null; var d = o1.res[idx].value - o0.res[idx].value; return isFinite(d) ? d : null; }
+  function nud(list, v, A, F, specs) {
+    var o0 = A({}); if (!o0) return list;
+    specs.forEach(function (sp) {
+      var over = sp.over(v); if (!over) return;
+      var d = ch(A, o0, over, sp.idx); if (d == null || Math.abs(d) < sp.min(o0)) return;
+      if (sp.good === 'down' ? d >= 0 : d <= 0) return;
+      list.push({ t: sp.text(Math.abs(d), v, o0), s: over });
+    });
+    return list;
+  }
+  function pctMin(idx, k) { return function (o0) { return Math.abs(o0.res[idx].value) * (k || 0.005); }; }
+  function C0(F) { return function (x) { return F('cur', x); }; }
+
+  G.NUDGE = {
+    'emi': function (v, A, F) {
+      var yrs = v.u === 'm' ? v.n / 12 : v.n;
+      return nud([], v, A, F, [
+        { over: function (v) { return v.rate > 1 ? { rate: Math.round((v.rate - 0.5) * 100) / 100 } : null; }, idx: 1, good: 'down', min: pctMin(1), text: function (d) { return 'If the rate were 0.5 points lower, you would pay ' + F('cur', d) + ' less interest.'; } },
+        { over: function (v) { return yrs > 3 ? (v.u === 'm' ? { n: v.n - 24 } : { n: v.n - 2 }) : null; }, idx: 1, good: 'down', min: pctMin(1), text: function (d) { return 'Choosing a tenure 2 years shorter would cut the interest by ' + F('cur', d) + ', with a higher EMI.'; } }
+      ]);
+    },
+    'loan-prepay': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { extra: v.extra + Math.max(500, Math.round(v.extra * 0.25 / 500) * 500) }; }, idx: 0, good: 'up', min: pctMin(0), text: function (d, v) { return 'Adding another ' + F('cur', Math.max(500, Math.round(v.extra * 0.25 / 500) * 500)) + ' a month would save about ' + F('cur', d) + ' more interest.'; } }]);
+    },
+    'sip': function (v, A, F) {
+      return nud([], v, A, F, [
+        { over: function (v) { return { m: Math.round(v.m * 1.1) }; }, idx: 0, good: 'up', min: pctMin(0), text: function (d) { return 'Raising your SIP by 10% could add about ' + F('cur', d) + ' to the final value.'; } },
+        { over: function (v) { return { yrs: v.yrs + 2 }; }, idx: 0, good: 'up', min: pctMin(0), text: function (d) { return 'Staying invested 2 more years could add about ' + F('cur', d) + '.'; } }]);
+    },
+    'step-up-sip': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { step: v.step + 2 }; }, idx: 0, good: 'up', min: pctMin(0), text: function (d) { return 'Stepping up 2 points more each year could add about ' + F('cur', d) + '.'; } }]);
+    },
+    'sip-goal': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { yrs: v.yrs + 2 }; }, idx: 0, good: 'down', min: pctMin(0), text: function (d) { return 'Giving yourself 2 more years would lower the monthly SIP by about ' + F('cur', d) + '.'; } }]);
+    },
+    'lumpsum': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { yrs: v.yrs + 2 }; }, idx: 0, good: 'up', min: pctMin(0), text: function (d) { return 'Leaving it invested 2 more years could add about ' + F('cur', d) + '.'; } }]);
+    },
+    'compound-interest': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { add: Math.max(500, Math.round((v.add || v.P * 0.01) * 1.5 / 100) * 100) }; }, idx: 0, good: 'up', min: pctMin(0), text: function (d, v) { var a = Math.max(500, Math.round((v.add || v.P * 0.01) * 1.5 / 100) * 100); return 'Adding ' + F('cur', a) + ' every month would grow the final balance by about ' + F('cur', d) + '.'; } }]);
+    },
+    'fd': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { rate: Math.round((v.rate + 0.5) * 100) / 100 }; }, idx: 0, good: 'up', min: pctMin(0, 0.001), text: function (d) { return 'A rate 0.5 points higher would earn about ' + F('cur', d) + ' more.'; } }]);
+    },
+    'rd': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { m: Math.round(v.m * 1.1) }; }, idx: 0, good: 'up', min: pctMin(0), text: function (d) { return 'Depositing 10% more each month would add about ' + F('cur', d) + '.'; } }]);
+    },
+    'mortgage': function (v, A, F) {
+      return nud([], v, A, F, [
+        { over: function (v) { return v.rate > 1 ? { rate: Math.round((v.rate - 0.5) * 100) / 100 } : null; }, idx: 5, good: 'down', min: pctMin(5), text: function (d) { return 'If the rate were 0.5 points lower, total interest would drop by about ' + F('cur', d) + '.'; } },
+        { over: function (v) { return v.down < 80 ? { down: v.down + 5 } : null; }, idx: 0, good: 'down', min: pctMin(0), text: function (d) { return 'Putting 5% more down would lower the monthly payment by about ' + F('cur', d) + '.'; } }]);
+    },
+    'cc-payoff': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { pay: Math.round(v.pay * 1.25 / 100) * 100 }; }, idx: 1, good: 'down', min: pctMin(1), text: function (d) { return 'Paying 25% more each month would save about ' + F('cur', d) + ' in interest.'; } }]);
+    },
+    'loan-eligibility': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { yrs: v.yrs + 5 }; }, idx: 0, good: 'up', min: pctMin(0), text: function (d) { return 'A tenure 5 years longer could raise the loan you qualify for by about ' + F('cur', d) + ', but costs more interest overall.'; } }]);
+    },
+    'retirement': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { ret: v.ret + 2 }; }, idx: 3, good: 'down', min: pctMin(3), text: function (d) { return 'Retiring 2 years later would lower the monthly SIP you need by about ' + F('cur', d) + '.'; } }]);
+    },
+    'fire': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { save: Math.round(v.save * 1.1) }; }, idx: 1, good: 'down', min: function () { return 0.5; }, text: function (d) { return 'Saving 10% more each month would reach your number about ' + (Math.round(d * 10) / 10) + ' years sooner.'; } }]);
+    },
+    'swp': function (v, A, F) {
+      return nud([], v, A, F, [{ over: function (v) { return { w: Math.round(v.w * 0.9 / 100) * 100 }; }, idx: 2, good: 'up', min: pctMin(2, 0.0001), text: function (d) { return 'Withdrawing 10% less would leave about ' + F('cur', d) + ' more at the end.'; } }]);
+    },
+    'password-entropy': function (v, A, F) { return []; }
+  };
+})(typeof window !== 'undefined' ? window.G : globalThis.G);
+
+;
+/* Ganaka extras: payment schedules for export, inflation settings and short explainer cards.
+   English only for now; other languages fall back to English. */
+(function (G) {
+  'use strict';
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function label(k) { var d = new Date(); var m = d.getMonth() + k; return MON[((m % 12) + 12) % 12] + ' ' + (d.getFullYear() + Math.floor(m / 12)); }
+  function r2(x) { return Math.round(x * 100) / 100; }
+
+  // Loan schedule: month, date, opening balance, payment, principal, interest, closing balance.
+  function loan(P, r, n, e, extra) {
+    var rows = [], b = P, k = 0, cap = Math.round(n) * 2 + 2;
+    while (b > 0.005 && k < cap) {
+      k++;
+      var i = b * r, pay = Math.min(b + i, e + extra), pr = pay - i, close = Math.max(0, b - pr);
+      rows.push([k, label(k), b, pay, pr, i, close]);
+      b = close;
+    }
+    return rows;
+  }
+  var LCOLS = ['Month', 'Date', 'Opening balance', 'Payment', 'Principal', 'Interest', 'Closing balance'], LKINDS = ['int', 'text', 'cur', 'cur', 'cur', 'cur', 'cur'];
+  function yearlyLoan(rows) {
+    var y = {}, out = [];
+    rows.forEach(function (r) { var k = Math.ceil(r[0] / 12); if (!y[k]) { y[k] = [k, 0, 0, 0, 0]; out.push(y[k]); } y[k][1] += r[3]; y[k][2] += r[4]; y[k][3] += r[5]; y[k][4] = r[6]; });
+    return out;
+  }
+  var YCOLS = ['Year', 'Total paid', 'Principal', 'Interest', 'Closing balance'], YKINDS = ['int', 'cur', 'cur', 'cur', 'cur'];
+  function loanOut(title, rows, note) { return { title: title, note: note, cols: LCOLS, kinds: LKINDS, rows: rows, ycols: YCOLS, ykinds: YKINDS, yrows: yearlyLoan(rows) }; }
+
+  function growth(title, rows) {
+    var y = {}, out = [];
+    rows.forEach(function (r) { var k = Math.ceil(r[0] / 12); if (!y[k]) { y[k] = [k, 0, 0, 0]; out.push(y[k]); } y[k][1] += r[2]; y[k][2] += r[3]; y[k][3] = r[4]; });
+    return { title: title, cols: ['Month', 'Date', 'Deposit', 'Growth earned', 'Balance'], kinds: ['int', 'text', 'cur', 'cur', 'cur'], rows: rows, ycols: ['Year', 'Deposited', 'Growth earned', 'Balance'], ykinds: ['int', 'cur', 'cur', 'cur'], yrows: out };
+  }
+
+  G.SCHEDULE = {
+    'emi': function (v) { var n = Math.round(v.u === 'y' ? v.n * 12 : v.n), r = v.rate / 1200, e = G.pmt(v.P, r, n); return loanOut('EMI payment schedule', loan(v.P, r, n, e, 0), 'Fixed rate, equal monthly payments, first payment next month.'); },
+    'loan-prepay': function (v) { var n = Math.round(v.yrs * 12), r = v.rate / 1200, e = G.pmt(v.P, r, n); return loanOut('Payment schedule with extra monthly payment', loan(v.P, r, n, e, v.extra), 'Payment = regular EMI + extra amount each month.'); },
+    'mortgage': function (v) { var P = v.price * (1 - v.down / 100), n = Math.round(v.yrs * 12), r = v.rate / 1200, e = G.pmt(P, r, n); return loanOut('Mortgage principal and interest schedule', loan(P, r, n, e, 0), 'Principal and interest only. Property tax and insurance are not included.'); },
+    'cc-payoff': function (v) { var r = v.apr / 1200, rows = [], b = v.b, k = 0; while (b > 0.005 && k < 1200) { k++; var i = b * r, pay = Math.min(b + i, v.pay), pr = pay - i, c = Math.max(0, b - pr); rows.push([k, label(k), b, pay, pr, i, c]); b = c; } return loanOut('Card payoff schedule', rows, 'Fixed monthly payment, no new spending.'); },
+    'sip': function (v) { var i = v.rate / 1200, n = Math.round(v.yrs * 12), b = 0, rows = []; for (var k = 1; k <= n; k++) { var g = (b + v.m) * i; b = (b + v.m) * (1 + i); rows.push([k, label(k - 1), v.m, g, b]); } return growth('SIP growth schedule', rows); },
+    'step-up-sip': function (v) { var i = v.rate / 1200, b = 0, a = v.m, rows = []; for (var y = 1; y <= v.yrs; y++) { for (var k = 0; k < 12; k++) { var g = (b + a) * i; b = (b + a) * (1 + i); rows.push([(y - 1) * 12 + k + 1, label((y - 1) * 12 + k), a, g, b]); } a *= 1 + v.step / 100; } return growth('Step-up SIP growth schedule', rows); }
+  };
+  Object.keys(G.SCHEDULE).forEach(function (id) { var f = G.SCHEDULE[id]; G.SCHEDULE[id] = function (v) { var s = f(v); s.rows.forEach(function (r) { for (var i = 0; i < r.length; i++) if (typeof r[i] === 'number' && s.kinds[i] === 'cur') r[i] = r2(r[i]); }); return s; }; });
+
+  // "Show in today's money": which results to deflate and over how many years.
+  G.REAL = {
+    'sip': { yrs: function (v) { return v.yrs; }, idx: [0] },
+    'step-up-sip': { yrs: function (v) { return v.yrs; }, idx: [0] },
+    'lumpsum': { yrs: function (v) { return v.yrs; }, idx: [0] },
+    'compound-interest': { yrs: function (v) { return v.yrs; }, idx: [0] },
+    'fd': { yrs: function (v) { return v.yrs; }, idx: [0] },
+    'rd': { yrs: function (v) { return v.mo / 12; }, idx: [0] },
+    'ppf': { yrs: function (v) { return v.yrs; }, idx: [0] },
+    'epf': { yrs: function (v) { return v.ret - v.age; }, idx: [0] },
+    'nps': { yrs: function (v) { return v.ret - v.age; }, idx: [0, 1, 2, 3] },
+    'sip-goal': { yrs: function (v) { return v.yrs; }, idx: [] }
+  };
+
+  // Short explainer cards (diagram + three lines). The diagram is drawn from the visitor's own numbers.
+  G.EXPLAIN = {
+    'emi': { q: 'How is an EMI worked out?', d: 'emi', s: ['Each month the lender charges interest on the balance you still owe.', 'The EMI is set so that one equal payment clears both the interest and the loan by the last month.', 'Early EMIs are mostly interest. As the balance falls, more of every EMI goes to principal.'] },
+    'sip': { q: 'How does a SIP grow?', d: 'sip', s: ['Every month you invest the same amount.', 'Your money earns returns, and later those returns earn returns too. This is compounding.', 'The longer you stay invested, the more of the final value comes from growth, not your own deposits.'] },
+    'lumpsum': { q: 'How does compounding work?', d: 'growth', s: ['Interest is added to your balance at the end of each period.', 'In the next period you earn interest on the new, bigger balance.', 'That interest on interest is why growth speeds up the longer you wait.'] },
+    'compound-interest': { q: 'How does compounding work?', d: 'growth', s: ['Interest is added to your balance at the end of each period.', 'In the next period you earn interest on the new, bigger balance.', 'That interest on interest is why growth speeds up the longer you wait.'] },
+    'fd': { q: 'How does a fixed deposit grow?', d: 'growth', s: ['The bank adds interest to your deposit at set intervals, such as every quarter.', 'Interest then earns interest, so more frequent compounding gives a slightly higher yield.', 'The yearly yield shown is higher than the quoted rate for this reason.'] },
+    'bmi': { q: 'How is BMI worked out?', d: 'bmi', s: ['BMI is your weight in kilograms divided by your height in metres, squared.', 'The number is placed on a standard scale: under 18.5, 18.5 to 24.9, 25 to 29.9 and 30 or more.', 'It is a quick screening tool. It cannot see muscle, bone or where body fat sits.'] },
+    'gst': { q: 'How is GST worked out?', d: 'gst', s: ['GST is a percentage added on top of the price before tax.', 'Tax = price × rate ÷ 100, and the total = price + tax.', 'If the price already includes GST, divide it by (1 + rate ÷ 100) to get the price before tax.'] },
+    'percentage': { q: 'What does percent mean?', d: 'pct', s: ['Percent means out of 100, so 20% is 20 out of every 100.', 'To find x% of a number, multiply it by x and divide by 100.', 'To find what percent one number is of another, divide them and multiply by 100.'] },
+    'inflation': { q: 'Why does money lose value?', d: 'infl', s: ['Prices rise a little every year.', 'After n years the same things cost today\'s price × (1 + rate) to the power n.', 'So the same money buys less. Today\'s amount ÷ (1 + rate)^n shows what it will buy.'] },
+    'income-tax-india': { q: 'How is income tax charged?', d: 'slabs', s: ['Tax is charged slab by slab. Each slice of your income has its own rate.', 'The standard deduction, and in the old regime your other deductions, reduce taxable income first.', 'A rebate can bring tax to zero at lower incomes. Then 4% cess is added to what remains.'] }
+  };
+})(typeof window !== 'undefined' ? window.G : globalThis.G);
+
+;
 /* Interface strings only. Calculator names and field labels stay in English.
    Translations are first drafts and need native-speaker review (see README). */
 (function(G){'use strict';
@@ -1042,7 +1323,11 @@ en:{tag:'Free calculators for everyone. Works offline.',sub:'{n} calculators in 
  pinToast:'Pinned to the home page',unpinToast:'Unpinned',compare:'Compare',scenA:'Scenario A',scenB:'Scenario B',saveScn:'Save scenario',scnName:'Scenario name',scnSave:'Save',scnCancel:'Cancel',scnSaved:'Scenario saved on this device',scnList:'Saved scenarios',load:'Load',vsNow:'Compare with current',del:'Delete',
  mean:'What does this mean?',example:'Worked example',exWith:'With',useEx:'Load this example',assume:'Assumptions and limits',estimate:'Results are estimates for planning, not professional advice.',caution:'Heads up',value:'Value',
  printNote:'For guidance only. Not professional advice.',printHdr:'Generated by Ganaka · ganaka.eknathalabs.com',better:'better',worse:'worse',metric:'Result',diff:'Difference (B − A)',diffTitle:'Scenario comparison',cmpNote:'Difference is B minus A. "Better" and "worse" are shown only where the direction is clear.',
- showAll:'Show all {n} rows',showLess:'Show fewer rows',motion:'Animations',motionAuto:'System',motionOff:'Off',a11y:'Built to be accessible: keyboard, screen reader and reduced-motion friendly.',report:'Report a problem'},
+ showAll:'Show all {n} rows',showLess:'Show fewer rows',motion:'Animations',motionAuto:'System',motionOff:'Off',a11y:'Built to be accessible: keyboard, screen reader and reduced-motion friendly.',report:'Report a problem',
+ resultActions:'Result actions',shareImg:'Share image',whatsapp:'WhatsApp',csv:'Download CSV',schedCsv:'Schedule (CSV)',schedPrint:'Print schedule',imgBusy:'Making your image…',imgSaved:'Image saved',csvSaved:'CSV downloaded',generated:'Generated',asShown:'As shown',number:'Number',yearly:'Yearly summary',monthly:'Month-by-month schedule',
+ rnd:'Round results',rndExact:'Exact',rndWhole:'Whole numbers',rnd100:'Nearest 100',rnd1000:'Nearest 1,000',infl:'Show in today\'s money',inflRate:'Inflation per year',perYear:'a year',inToday:'(today\'s money)',inflSay:'With inflation at {r}% a year, {nom} in {y} years has the buying power of about {real} today.',inflNote:'Charts and tables still show future (nominal) amounts. Only the figures above are adjusted for inflation.',
+ play:'Play',pause:'Pause',replay:'Replay',debtFree:'Debt-free! 🎉',changed:'You changed',vsBefore:'vs before',nudge:'What if…',apply:'Try it',applied:'Updated with your what-if change',jump:'Jump to result',xcard:'60-second explainer',
+ priv:'Calculated on your device. Nothing you enter is sent anywhere.',privFoot:'Nothing you enter leaves your device.',offReady:'Works offline',offPrep:'Preparing offline copy',verify:'How can I check this?',verifyBody:'Turn on airplane mode and reload this page. It still works. Or open your browser\'s Network tab: nothing is sent when you calculate.'},
 hi:{tag:'सबके लिए मुफ़्त कैलकुलेटर। ऑफ़लाइन भी चलते हैं।',sub:'{c} श्रेणियों में {n} कैलकुलेटर। न साइन-अप, न विज्ञापन। आप जो लिखते हैं वह आपके डिवाइस से बाहर नहीं जाता।',ph:'कैलकुलेटर खोजें, जैसे EMI, BMI, SIP…',all:'सभी',favs:'सहेजे गए',recent:'हाल में उपयोग किए',popular:'लोकप्रिय',none:'कोई कैलकुलेटर नहीं मिला। दूसरा शब्द आज़माएँ।',open:'कैलकुलेटर खोलें →',copyLink:'लिंक कॉपी करें',copied:'लिंक कॉपी हो गया',copyRes:'नतीजा कॉपी करें',copiedRes:'नतीजा कॉपी हो गया',print:'प्रिंट',fav:'सहेजें',unfav:'सहेजा गया',settings:'सेटिंग्स',language:'भाषा',currency:'मुद्रा चिह्न',numfmt:'संख्या का प्रारूप',indian:'भारतीय (12,34,567)',intl:'अंतरराष्ट्रीय (1,234,567)',theme:'थीम',light:'हल्की',dark:'गहरी',new:'नई',formula:'यह कैसे निकाला जाता है',related:'संबंधित कैलकुलेटर',home:'सभी कैलकुलेटर',result:'नतीजा',inputs:'इनपुट',englishNote:'कैलकुलेटर के नाम और लेबल अंग्रेज़ी में हैं।',offline:'एक बार खुलने के बाद ऑफ़लाइन चलता है।',part:'EknathaLabs का हिस्सा',addRow:'पंक्ति जोड़ें',reset:'रीसेट',invalid:'"{f}" के लिए सही संख्या लिखें।',nocur:'कोई नहीं',skip:'सामग्री पर जाएँ',inWords:'शब्दों में',cat_fin:'वित्त',cat_biz:'कर और व्यापार',cat_health:'स्वास्थ्य और फ़िटनेस',cat_edu:'शिक्षा',cat_math:'गणित',cat_date:'तारीख़ और समय',cat_conv:'परिवर्तक',cat_travel:'यात्रा',cat_tech:'टेक और DevOps'},
 te:{tag:'అందరికీ ఉచిత కాలిక్యులేటర్లు. ఆఫ్‌లైన్‌లో కూడా పనిచేస్తాయి.',sub:'{c} విభాగాల్లో {n} కాలిక్యులేటర్లు. సైన్-అప్ లేదు, ప్రకటనలు లేవు. మీరు టైప్ చేసేది మీ పరికరం దాటి వెళ్లదు.',ph:'కాలిక్యులేటర్ వెతకండి, ఉదా. EMI, BMI, SIP…',all:'అన్నీ',favs:'సేవ్ చేసినవి',recent:'ఇటీవల వాడినవి',popular:'ప్రసిద్ధమైనవి',none:'కాలిక్యులేటర్ దొరకలేదు. వేరే పదం ప్రయత్నించండి.',open:'కాలిక్యులేటర్ తెరవండి →',copyLink:'లింక్ కాపీ చేయండి',copied:'లింక్ కాపీ అయింది',copyRes:'ఫలితం కాపీ చేయండి',copiedRes:'ఫలితం కాపీ అయింది',print:'ప్రింట్',fav:'సేవ్',unfav:'సేవ్ అయింది',settings:'సెట్టింగ్స్',language:'భాష',currency:'కరెన్సీ చిహ్నం',numfmt:'సంఖ్య ఫార్మాట్',indian:'భారతీయ (12,34,567)',intl:'అంతర్జాతీయ (1,234,567)',theme:'థీమ్',light:'లైట్',dark:'డార్క్',new:'కొత్త',formula:'ఎలా లెక్కిస్తారు',related:'సంబంధిత కాలిక్యులేటర్లు',home:'అన్ని కాలిక్యులేటర్లు',result:'ఫలితం',inputs:'ఇన్‌పుట్‌లు',englishNote:'కాలిక్యులేటర్ పేర్లు, లేబుళ్లు ఇంగ్లీషులో ఉంటాయి.',offline:'ఒకసారి లోడ్ అయ్యాక ఆఫ్‌లైన్‌లో పనిచేస్తుంది.',part:'EknathaLabs లో భాగం',addRow:'వరుస జోడించండి',reset:'రీసెట్',invalid:'"{f}" కోసం సరైన సంఖ్య ఇవ్వండి.',nocur:'ఏదీ వద్దు',skip:'కంటెంట్‌కు వెళ్లండి',inWords:'అక్షరాల్లో',cat_fin:'ఆర్థికం',cat_biz:'పన్ను & వ్యాపారం',cat_health:'ఆరోగ్యం & ఫిట్‌నెస్',cat_edu:'విద్య',cat_math:'గణితం',cat_date:'తేదీ & సమయం',cat_conv:'మార్పిడులు',cat_travel:'ప్రయాణం',cat_tech:'టెక్ & DevOps'},
 kn:{tag:'ಎಲ್ಲರಿಗೂ ಉಚಿತ ಕ್ಯಾಲ್ಕುಲೇಟರ್‌ಗಳು. ಆಫ್‌ಲೈನ್‌ನಲ್ಲೂ ಕೆಲಸ ಮಾಡುತ್ತವೆ.',sub:'{c} ವಿಭಾಗಗಳಲ್ಲಿ {n} ಕ್ಯಾಲ್ಕುಲೇಟರ್‌ಗಳು. ಸೈನ್-ಅಪ್ ಇಲ್ಲ, ಜಾಹೀರಾತು ಇಲ್ಲ. ನೀವು ಬರೆಯುವುದು ನಿಮ್ಮ ಸಾಧನದಿಂದ ಹೊರಹೋಗುವುದಿಲ್ಲ.',ph:'ಕ್ಯಾಲ್ಕುಲೇಟರ್ ಹುಡುಕಿ, ಉದಾ. EMI, BMI, SIP…',all:'ಎಲ್ಲಾ',favs:'ಉಳಿಸಿದ್ದು',recent:'ಇತ್ತೀಚೆಗೆ ಬಳಸಿದ್ದು',popular:'ಜನಪ್ರಿಯ',none:'ಕ್ಯಾಲ್ಕುಲೇಟರ್ ಸಿಗಲಿಲ್ಲ. ಬೇರೆ ಪದ ಪ್ರಯತ್ನಿಸಿ.',open:'ಕ್ಯಾಲ್ಕುಲೇಟರ್ ತೆರೆಯಿರಿ →',copyLink:'ಲಿಂಕ್ ನಕಲಿಸಿ',copied:'ಲಿಂಕ್ ನಕಲಾಯಿತು',copyRes:'ಫಲಿತಾಂಶ ನಕಲಿಸಿ',copiedRes:'ಫಲಿತಾಂಶ ನಕಲಾಯಿತು',print:'ಮುದ್ರಿಸಿ',fav:'ಉಳಿಸಿ',unfav:'ಉಳಿಸಲಾಗಿದೆ',settings:'ಸೆಟ್ಟಿಂಗ್‌ಗಳು',language:'ಭಾಷೆ',currency:'ಕರೆನ್ಸಿ ಚಿಹ್ನೆ',numfmt:'ಸಂಖ್ಯೆ ಸ್ವರೂಪ',indian:'ಭಾರತೀಯ (12,34,567)',intl:'ಅಂತರರಾಷ್ಟ್ರೀಯ (1,234,567)',theme:'ಥೀಮ್',light:'ಲೈಟ್',dark:'ಡಾರ್ಕ್',new:'ಹೊಸದು',formula:'ಹೇಗೆ ಲೆಕ್ಕ ಹಾಕಲಾಗುತ್ತದೆ',related:'ಸಂಬಂಧಿತ ಕ್ಯಾಲ್ಕುಲೇಟರ್‌ಗಳು',home:'ಎಲ್ಲಾ ಕ್ಯಾಲ್ಕುಲೇಟರ್‌ಗಳು',result:'ಫಲಿತಾಂಶ',inputs:'ಇನ್‌ಪುಟ್‌ಗಳು',englishNote:'ಕ್ಯಾಲ್ಕುಲೇಟರ್ ಹೆಸರುಗಳು ಮತ್ತು ಲೇಬಲ್‌ಗಳು ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿವೆ.',offline:'ಒಮ್ಮೆ ಲೋಡ್ ಆದ ಮೇಲೆ ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ಕೆಲಸ ಮಾಡುತ್ತದೆ.',part:'EknathaLabs ನ ಭಾಗ',addRow:'ಸಾಲು ಸೇರಿಸಿ',reset:'ಮರುಹೊಂದಿಸಿ',invalid:'"{f}" ಗೆ ಸರಿಯಾದ ಸಂಖ್ಯೆ ನೀಡಿ.',nocur:'ಯಾವುದೂ ಇಲ್ಲ',skip:'ವಿಷಯಕ್ಕೆ ಹೋಗಿ',inWords:'ಅಕ್ಷರಗಳಲ್ಲಿ',cat_fin:'ಹಣಕಾಸು',cat_biz:'ತೆರಿಗೆ & ವ್ಯಾಪಾರ',cat_health:'ಆರೋಗ್ಯ & ಫಿಟ್‌ನೆಸ್',cat_edu:'ಶಿಕ್ಷಣ',cat_math:'ಗಣಿತ',cat_date:'ದಿನಾಂಕ & ಸಮಯ',cat_conv:'ಪರಿವರ್ತಕಗಳು',cat_travel:'ಪ್ರಯಾಣ',cat_tech:'ಟೆಕ್ & DevOps'},
@@ -1082,6 +1367,7 @@ function applyTheme(){document.documentElement.setAttribute('data-theme',set.the
 function applyLang(){document.documentElement.lang=set.lang;}
 function applyMotion(){document.documentElement.setAttribute('data-motion',set.motion);}
 function reduced(){try{return set.motion==='off'||matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){return false;}}
+var rnd=parseInt(store.get('ga-rnd')||'0',10)||0,SDV=false;try{SDV=!!(window.CSS&&CSS.supports&&CSS.supports('animation-timeline: view()'));}catch(e){}
 
 // ---------- currency and number format (India-only tools default to rupees and lakh/crore unless the visitor chose otherwise)
 var cur_c=null;
@@ -1093,7 +1379,7 @@ function groupStr(s){var neg=s[0]==='-';if(neg)s=s.slice(1);var o;if(fmtMode()==
 function fmt(r){var v=r.value,k=r.kind;if(typeof v==='string'&&k!=='bigint')return v;
  if(k==='bigint')return groupStr(String(v));
  if(typeof v!=='number'||!isFinite(v))return String(v);
- switch(k){case'cur':var ab=Math.round(Math.abs(v)*100)/100,ints=ab===Math.floor(ab);return(v<0&&ab>0?'-':'')+curSym()+nf(ab,ints?0:2,ints?0:2);case'pct':return nf(v,0,2)+'%';case'pct4':return nf(v,0,4)+'%';case'int':return nf(Math.round(v),0,0);case'x':return nf(v,0,2)+'×';case'kg':return nf(v,0,1)+' kg';case'deg':return nf(v,0,2)+'°';case'bits':return nf(v,0,1)+' bits';case'plain':return G.fmtPlain(v)+(r.unit?' '+r.unit:'');default:return nf(v,0,Math.abs(v)<1?6:4);}}
+ switch(k){case'cur':var vr=rnd>0&&Math.abs(v)>=rnd/2?Math.round(v/rnd)*rnd:v,ab=Math.round(Math.abs(vr)*100)/100,ints=ab===Math.floor(ab);return(vr<0&&ab>0?'-':'')+curSym()+nf(ab,ints?0:2,ints?0:2);case'pct':return nf(v,0,2)+'%';case'pct4':return nf(v,0,4)+'%';case'int':return nf(Math.round(v),0,0);case'x':return nf(v,0,2)+'×';case'kg':return nf(v,0,1)+' kg';case'deg':return nf(v,0,2)+'°';case'bits':return nf(v,0,1)+' bits';case'plain':return G.fmtPlain(v)+(r.unit?' '+r.unit:'');default:return nf(v,0,Math.abs(v)<1?6:4);}}
 function F(kind,value){return fmt({value:value,kind:kind});}
 function compact(x,kind){if(kind!=='cur')return nf(x,0,2);var a=Math.abs(x),s=x<0?'-':'',c=curSym(),d;
  if(fmtMode()==='in'){if(a>=1e7)return s+c+nf(a/1e7,0,a>=1e8?0:1)+' Cr';if(a>=1e5)return s+c+nf(a/1e5,0,a>=1e6?0:1)+' L';if(a>=1e3)return s+c+nf(a/1e3,0,a>=1e4?0:1)+'K';}
@@ -1131,6 +1417,10 @@ function groupable(c,f){if(f.t!=='n')return false;if(isMoney(c,f))return true;va
 
 // ---------- URL state (scenario A uses plain ids, scenario B uses a "b." prefix)
 function parseNum(s){s=String(s).replace(/[,\s_]/g,'');if(s==='')return 0;if(!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s))return NaN;return parseFloat(s);}
+var SUF={k:1e3,thousand:1e3,l:1e5,lac:1e5,lacs:1e5,lakh:1e5,lakhs:1e5,cr:1e7,crore:1e7,crores:1e7,m:1e6,mn:1e6,mil:1e6,million:1e6,b:1e9,bn:1e9,billion:1e9};
+// "10L", "1.5cr", "5k", "2m" and "8.5%" are understood while typing. Returns the plain number as a string, or null.
+function expandShort(raw,letters){var m=/^\s*(-?[\d.,]*\d|-?\.\d+)\s*(%|[a-z]+)\s*$/i.exec(raw);if(!m)return null;var b=parseNum(m[1]);if(isNaN(b))return null;var u=m[2].toLowerCase();if(u==='%')return String(b);if(!letters||SUF[u]==null)return null;return String(Math.round(b*SUF[u]*1e6)/1e6);}
+function autoStep(x){var a=Math.abs(x);if(a<1)return .1;return Math.pow(10,Math.max(0,Math.floor(Math.log10(a))-1));}
 function stateFromUrl(c,pre){var q=new URLSearchParams(location.search),o={};c.fields.forEach(function(f){var x=q.get(pre+f.id);if(x==null)return;if(f.t==='rows'){try{var a=JSON.parse(x);if(Array.isArray(a))o[f.id]=a;}catch(e){}}else o[f.id]=x;});return o;}
 function queryOf(c,vs,pre,all){var q=new URLSearchParams();c.fields.forEach(function(f){var d=defOf(c,f),v=vs[f.id];if(all||JSON.stringify(v)!==JSON.stringify(d))q.set(pre+f.id,f.t==='rows'?JSON.stringify(v):v);});return q;}
 
@@ -1151,9 +1441,9 @@ function pathId(){return location.pathname.replace(/index\.html$/,'').replace(/^
 function focusMain(){try{app.focus({preventScroll:true});}catch(e){}}
 function go(url,from){
  function run(){history.pushState(null,'',url);route();window.scrollTo(0,0);focusMain();if(vtPending){var b=$('h1 .ab');if(b)b.style.viewTransitionName='abx';}}
- var vb=from&&from.querySelector&&from.querySelector('.ab');
- if(document.startViewTransition&&!reduced()&&vb){try{vtPending=true;vb.style.viewTransitionName='abx';var vt=document.startViewTransition(run);vt.finished.then(done,done);return;}catch(e){}}
- run();function done(){vtPending=false;var b=$('h1 .ab');if(b)b.style.viewTransitionName='';}}
+ var vb=from&&from.querySelector&&from.querySelector('.ab'),de=document.documentElement;
+ if(document.startViewTransition&&!reduced()){try{if(vb){vtPending=true;vb.style.viewTransitionName='abx';}de.setAttribute('data-vtd','fwd');var vt=document.startViewTransition(run);vt.finished.then(done,done);return;}catch(e){de.removeAttribute('data-vtd');}}
+ run();function done(){vtPending=false;de.removeAttribute('data-vtd');var b=$('h1 .ab');if(b)b.style.viewTransitionName='';}}
 function card(c){return h('a',{class:'card',href:href(c),'data-nav':'1'},[h('div',{class:'row'},[badge(c),h('h3',{text:c.name})]),h('p',{text:c.desc}),h('span',{class:'go','aria-hidden':'true',text:'→'})]);}
 function lists(){var f=[],r=[];try{f=JSON.parse(store.get('ga-fav')||'[]');r=JSON.parse(store.get('ga-rec')||'[]');}catch(e){}return{fav:f.filter(function(i){return G.byId[i];}),rec:r.filter(function(i){return G.byId[i];})};}
 function setList(k,a){store.set(k,JSON.stringify(a));}
@@ -1161,7 +1451,7 @@ function scnAll(){try{return JSON.parse(store.get('ga-scn')||'{}')||{};}catch(e)
 function scnSet(o){store.set('ga-scn',JSON.stringify(o));}
 // cards fade in as they scroll into view (skipped for reduced motion)
 var IO=null;
-function reveal(host){if(reduced()||!('IntersectionObserver' in window))return;var cards=[].slice.call(host.querySelectorAll('.card'));if(!IO)IO=new IntersectionObserver(function(es){var i=0;es.filter(function(e){return e.isIntersecting;}).sort(function(a,b){return a.boundingClientRect.top-b.boundingClientRect.top||a.boundingClientRect.left-b.boundingClientRect.left;}).forEach(function(e){var el=e.target;IO.unobserve(el);el.style.setProperty('--d',Math.min(i++,7)*40+'ms');el.classList.add('in');setTimeout(function(){el.classList.remove('pre','in');el.style.removeProperty('--d');},800);});},{rootMargin:'0px 0px -6% 0px'});
+function reveal(host){if(SDV||reduced()||!('IntersectionObserver' in window))return;var cards=[].slice.call(host.querySelectorAll('.card'));if(!IO)IO=new IntersectionObserver(function(es){var i=0;es.filter(function(e){return e.isIntersecting;}).sort(function(a,b){return a.boundingClientRect.top-b.boundingClientRect.top||a.boundingClientRect.left-b.boundingClientRect.left;}).forEach(function(e){var el=e.target;IO.unobserve(el);el.style.setProperty('--d',Math.min(i++,7)*40+'ms');el.classList.add('in');setTimeout(function(){el.classList.remove('pre','in');el.style.removeProperty('--d');},800);});},{rootMargin:'0px 0px -6% 0px'});
  cards.forEach(function(c){c.classList.add('pre');IO.observe(c);});}
 
 // ---------- sliders
@@ -1192,6 +1482,16 @@ function tweenText(el,from,to,r){cancelAnimationFrame(tw);var D=260,t0=performan
  function step(now){var k=Math.min(1,(now-t0)/D),e=1-Math.pow(1-k,3);if(k<1){el.textContent=make(from+(to-from)*e);tw=requestAnimationFrame(step);}else el.textContent=fmt(r);}
  tw=requestAnimationFrame(step);}
 
+// ---------- odometer digits: each digit rolls to its new value (text stays real for copy and screen readers)
+function setNum(el,txt,prev){if(reduced()||txt.length>26||/\n/.test(txt)){el.textContent=txt;return;}
+ var cs=txt.split(''),pc=prev?prev.split(''):null,same=pc&&pc.length===cs.length&&pc.every(function(ch,i){var a=/\d/.test(ch);return a===/\d/.test(cs[i])&&(a||ch===cs[i]);}),sp=[];
+ el.textContent='';el.classList.add('nm');el.setAttribute('role','img');el.setAttribute('aria-label',txt);
+ cs.forEach(function(ch,i){if(/\d/.test(ch)){var d=h('span',{class:'od','aria-hidden':'true',text:ch});d.style.setProperty('--d',same?pc[i]:'0');sp.push([d,ch]);el.appendChild(d);}else el.appendChild(document.createTextNode(ch));});
+ function go2(){sp.forEach(function(q){q[0].style.setProperty('--d',q[1]);});}
+ if(same&&pc.join('')===txt){go2();return;}
+ void el.offsetWidth;requestAnimationFrame(function(){requestAnimationFrame(go2);});
+ el.classList.remove('wt');void el.offsetWidth;el.classList.add('wt');}
+
 // ---------- home
 function showHome(){cur_c=null;clearInterval(timer);cancelAnimationFrame(tw);document.title='Ganaka: free calculators that work offline | EknathaLabs';setMeta('Over 100 free calculators for finance, tax, health, education, math, dates, units, travel and DevOps. No sign-up, no ads, works offline.');
  app.textContent='';var L=lists(),active=store.get('ga-cat')||'all';
@@ -1215,13 +1515,13 @@ function showHome(){cur_c=null;clearInterval(timer);cancelAnimationFrame(tw);doc
 function miniEmi(){var c=G.byId.emi,pf=c.fields[0],k=factor(c);
  function sc(x){return k===1?x:nice(x*k);}
  var st={P:sc(2500000),rate:9,n:20},cfgP=SL.emi.P,mn=sc(cfgP[0]),mx=sc(cfgP[1]),stp=k===1?cfgP[2]:nice(cfgP[2]*k);
- var out=h('div',{class:'big',text:''}),sub=h('div',{class:'sub',text:''}),open=h('a',{class:'go2',href:'/emi/','data-nav':'1',text:t('openFull')}),last=null;
+ var out=h('div',{class:'big nm',text:''}),sub=h('div',{class:'sub',text:''}),open=h('a',{class:'go2',href:'/emi/','data-nav':'1',text:t('openFull')}),last=null,lastTxt=null;
  function row(label,min,max,step,key,show){var o=h('output',{text:''}),r=h('input',{type:'range',class:'rng',min:min,max:max,step:step,value:st[key],'aria-label':label}),id='mq-'+key;r.id=id;
   function upd(){st[key]=+r.value;o.textContent=show(st[key]);paintRange(r);r.setAttribute('aria-valuetext',o.textContent);calc();}
   r.addEventListener('input',upd);o.textContent=show(st[key]);paintRange(r);return h('div',{class:'mrow'},[h('label',{for:id},[h('span',{text:label}),o]),r]);}
  function calc(){var res;try{res=c.calc({P:st.P,rate:st.rate,n:st.n,u:'y'});}catch(e){return;}var e=res.res[0],tot=res.res[2].value;
   var q=new URLSearchParams({P:st.P,rate:st.rate,n:st.n});open.setAttribute('href','/emi/?'+q.toString());
-  if(last!=null&&!reduced())tweenText(out,last,e.value,e);else out.textContent=fmt(e);last=e.value;
+  var tx=fmt(e);setNum(out,tx,lastTxt);lastTxt=tx;last=e.value;
   sub.textContent=t('total')+': '+F('cur',tot)+' · '+t('interest')+': '+F('cur',res.res[1].value);}
  var w=h('aside',{class:'demo','aria-label':t('quickEmi')},[h('div',{class:'demo-h'},[h('span',{class:'pill',text:t('tryIt')}),h('strong',{text:t('quickEmi')})]),
   row(pf.label,mn,mx,stp,'P',function(x){return curSym()+nf(x,0,0);}),row('Interest rate (% per year)',5,18,.1,'rate',function(x){return nf(x,0,1)+'%';}),row('Tenure (years)',1,30,1,'n',function(x){return x+' yrs';}),
@@ -1247,6 +1547,7 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
  app.textContent='';
  var usp=new URLSearchParams(location.search),cmp=usp.get('cmp')==='1',init=stateFromUrl(c,''),initB=stateFromUrl(c,'b.'),vals={},valsB={},elsA={},elsB={},lastHero=null,lastText='';
  c.fields.forEach(function(f){vals[f.id]=init[f.id]!=null?init[f.id]:defOf(c,f);valsB[f.id]=initB[f.id]!=null?initB[f.id]:defOf(c,f);});
+ var lastCtx=null,prevVals=null,prevTxt=null,lastCharts=[],sIO=null,inf=usp.get('inf'),real=G.REAL[c.id]||null,infOn=!!(real&&inf!=null),infR=(inf!=null&&isFinite(parseFloat(inf)))?parseFloat(inf):(parseFloat(store.get('ga-infr')||'')||(curSym()==='₹'?6:3));
  var out=h('div',{id:'out'}),timerRun;function later(){clearTimeout(timerRun);timerRun=setTimeout(run,90);}
 
 
@@ -1271,8 +1572,14 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
    if(sc){rng=h('input',{type:'range',class:'rng',min:sc[0],max:sc[1],step:sc[2],'aria-label':f.label+' '+t('slider')});wrap.appendChild(rng);
     rng.addEventListener('input',function(){var d=decs(rng.step),x=(+rng.value).toFixed(d);x=String(parseFloat(x));vs[f.id]=x;el.value=grp?groupStr0(x):x;paintRange(rng);rng.setAttribute('aria-valuetext',el.value+(u?' '+u:''));later();});
     rng._f=f;rng._pre=pre;sliderRefs.push({rng:rng,f:f,vs:vs,el:el});syncRng(rng,vs[f.id]);}
-   el.addEventListener('input',function(){var raw=el.value;if(grp)raw=regroup(el);vs[f.id]=raw;if(rng)syncRng(rng,raw);later();});
-   els[f.id]=el;return wrap;}
+   var pv=h('div',{class:'pv',hidden:true,'aria-live':'polite'}),letters=grp||money;
+   function shown(x){return(money?curSym():'')+(grp?groupStr0(x):x)+(u?(u==='%'?'%':' '+u):'');}
+   function commit(sh){vs[f.id]=sh;el.value=grp?groupStr0(sh):sh;pv.hidden=true;if(rng)syncRng(rng,sh);later();}
+   el.addEventListener('input',function(){var raw=el.value,sh=expandShort(raw,letters);if(sh!=null&&sh!==raw.trim()){vs[f.id]=sh;if(rng)syncRng(rng,sh);pv.textContent='= '+shown(sh);pv.hidden=false;later();return;}pv.hidden=true;if(grp)raw=regroup(el);vs[f.id]=raw;if(rng)syncRng(rng,raw);later();});
+   el.addEventListener('blur',function(){var sh=expandShort(el.value,letters);if(sh!=null)commit(sh);});
+   el.addEventListener('keydown',function(e){if(e.key==='Enter'){var s2=expandShort(el.value,letters);if(s2!=null)commit(s2);return;}
+    if((e.key!=='ArrowUp'&&e.key!=='ArrowDown')||e.ctrlKey||e.metaKey)return;e.preventDefault();var cu=parseNum(vs[f.id]);if(isNaN(cu))cu=0;var st=rng?+rng.step:autoStep(cu);if(e.shiftKey)st*=10;if(e.altKey)st/=10;st=parseFloat(st.toPrecision(8));var nx=cu+(e.key==='ArrowUp'?st:-st);nx=parseFloat(nx.toFixed(Math.min(6,Math.max(decs(st),decs(cu)))));if(cu>=0&&nx<0)nx=0;commit(String(nx));});
+   wrap.appendChild(pv);els[f.id]=el;return wrap;}
   wrap.appendChild(el);el.addEventListener('input',function(){vs[f.id]=el.value;later();});el.addEventListener('change',function(){vs[f.id]=el.value;later();});els[f.id]=el;return wrap;}
  function groupStr0(s){s=String(s);if(!/^-?\d*\.?\d*$/.test(s))return s;var p=s.split('.'),g=groupStr(p[0]);return g+(p.length>1?'.'+p[1]:'');}
  function regroup(el){var raw=el.value;if(!/^[\d,\s.\-]*$/.test(raw))return raw;var caret=el.selectionStart,sig=0,i;for(i=0;i<caret;i++)if(/[\d.\-]/.test(raw[i]))sig++;var clean=raw.replace(/[,\s]/g,'');var parts=clean.split('.');if(parts.length>2||clean.indexOf('-')>0)return clean;
@@ -1287,10 +1594,10 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
  var fbtn=h('button',{type:'button',class:'abtn pin','aria-pressed':String(isFav),onclick:function(){var l=lists().fav,i=l.indexOf(c.id);if(i>=0)l.splice(i,1);else l.unshift(c.id);setList('ga-fav',l);var on=i<0;paintFav(on);if(on){fbtn.classList.remove('burst');void fbtn.offsetWidth;fbtn.classList.add('burst');}toast(on?t('pinToast'):t('unpinToast'));}});
  function paintFav(on){fbtn.setAttribute('aria-pressed',String(on));fbtn.textContent='';var s=icon(star,18);if(on)s.setAttribute('fill','currentColor');fbtn.appendChild(s);fbtn.appendChild(h('span',{text:on?t('unfav'):t('fav')}));}
  paintFav(isFav);
- var cbtn=h('button',{type:'button',class:'abtn','aria-pressed':String(cmp),text:t('compare'),onclick:function(){cmp=!cmp;if(cmp){c.fields.forEach(function(f){valsB[f.id]=f.t==='rows'?vals[f.id].map(function(r){return r.slice();}):vals[f.id];});}cbtn.setAttribute('aria-pressed',String(cmp));lastHero=null;renderWork();run();}});
+ var cbtn=h('button',{type:'button',class:'abtn','aria-pressed':String(cmp),text:t('compare'),onclick:function(){cmp=!cmp;if(cmp){c.fields.forEach(function(f){valsB[f.id]=f.t==='rows'?vals[f.id].map(function(r){return r.slice();}):vals[f.id];});}cbtn.setAttribute('aria-pressed',String(cmp));lastHero=null;prevVals=null;lastCharts=[];renderWork();run();}});
  var scnBox=h('div',{class:'scn'});
- var acts=h('div',{class:'acts'},[fbtn,cbtn,h('button',{type:'button',class:'abtn',text:t('copyLink'),onclick:function(){copy(shareUrl(true),t('copied'));}}),h('button',{type:'button',class:'abtn',text:t('copyRes'),onclick:function(){copy(resText(),t('copiedRes'));}}),h('button',{type:'button',class:'abtn',text:t('print'),onclick:function(){window.print();}}),h('button',{type:'button',class:'abtn',text:t('reset'),onclick:function(){go(href(c));}})]);
- function shareUrl(forCopy){var all=!!forCopy&&scaleActive(c),q=queryOf(c,vals,'',all);if(cmp){q.set('cmp','1');queryOf(c,valsB,'b.',all).forEach(function(v,k){q.set(k,v);});}var s=q.toString();return location.origin+href(c)+(s?'?'+s:'');}
+ var acts=h('div',{class:'acts'},[fbtn,cbtn,h('button',{type:'button',class:'abtn',text:t('copyLink'),onclick:function(){copy(shareUrl(true),t('copied'));}}),h('button',{type:'button',class:'abtn',text:t('reset'),onclick:function(){go(href(c));}})]);
+ function shareUrl(forCopy){var all=!!forCopy&&scaleActive(c),q=queryOf(c,vals,'',all);if(infOn&&!cmp)q.set('inf',String(infR));if(cmp){q.set('cmp','1');queryOf(c,valsB,'b.',all).forEach(function(v,k){q.set(k,v);});}var s=q.toString();return location.origin+href(c)+(s?'?'+s:'');}
  function resText(){return c.name+'\n'+lastText;}
  // saved scenarios
  function drawScn(){scnBox.textContent='';var all=scnAll(),mine=all[c.id]||[];
@@ -1306,7 +1613,10 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
  drawScn();
 
  // ----- layout
- var left=h('section',{class:'panel','aria-labelledby':'inh'}),right=h('section',{class:'panel','aria-labelledby':'outh'},[h('h2',{id:'outh',text:t('result')}),out]);
+ var left=h('section',{class:'panel','aria-labelledby':'inh'}),rtools=h('div',{class:'rtools'}),offl=h('span',{class:'offl'}),priv=h('div',{class:'priv'},[icon(lock,16),h('span',{text:t('priv')+' '}),offl,h('details',{class:'pvd'},[h('summary',{text:t('verify')}),h('p',{text:t('verifyBody')})])]),
+  sbar=h('button',{type:'button',class:'sbar',hidden:true,'aria-label':t('jump'),onclick:function(){var e=$('.hero-res',out);if(e)e.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'center'});}},[h('span',{class:'l'}),h('span',{class:'v nm'}),h('span',{class:'go','aria-hidden':'true',text:'↑'})]),
+  right=h('section',{class:'panel','aria-labelledby':'outh'},[h('h2',{id:'outh',text:t('result')}),rtools,out,priv]);
+ offlineState(offl);
  var psum=h('div',{class:'print-only psum'});
  var work=h('div',{class:'work'+(cmp?' is-cmp':'')},[left,right]);
  function renderWork(){work.classList.toggle('is-cmp',cmp);left.textContent='';sliderRefs.length=0;elsA={};elsB={};left.appendChild(h('h2',{id:'inh',text:t('inputs')}));
@@ -1319,6 +1629,9 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
  var vbadge=badge(c);if(vtPending)vbadge.style.viewTransitionName='abx';
  app.appendChild(h('h1',{class:'ttl',style:'--c1:'+cd.color},[vbadge,h('span',{text:c.name})]));app.appendChild(h('p',{class:'lede',text:c.desc}));app.appendChild(acts);app.appendChild(scnBox);app.appendChild(psum);app.appendChild(work);
  // explanations
+ function buildExplain(){var ex=G.EXPLAIN[c.id],fig=h('div',{class:'xfig',hidden:true}),sec=h('section',{class:'xcard','aria-labelledby':'xq'},[h('div',{class:'xk',text:t('xcard')}),h('h2',{id:'xq',text:ex.q}),h('div',{class:'xin'},[h('ol',{class:'xsteps'},ex.s.map(function(x){return h('li',{text:x});})),fig])]);sec._fig=fig;return sec;}
+ var xcEl=G.EXPLAIN[c.id]?buildExplain():null;
+ function paintExplain(v,o){if(!xcEl)return;var d=null;try{d=diagram(G.EXPLAIN[c.id].d,v,o);}catch(e){}xcEl._fig.textContent='';if(d)xcEl._fig.appendChild(d);xcEl._fig.hidden=!d;}
  var info=G.INFO[c.id]||{},ex=exampleFor(c),det=[];
  function dt(title,body,open){return h('details',{class:'xp',open:open?true:null},[h('summary',null,[h('span',{text:title})]),h('div',{class:'xb'},body)]);}
  if(info.mean)det.push(dt(t('mean'),[h('p',{text:info.mean})],true));
@@ -1327,7 +1640,7 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
  det.push(dt(t('formula'),[h('p',{class:'formula',text:c.formula})],!info.mean));
  var rel=[],i0=G.CALCS.indexOf(c),relc=G.CALCS.filter(function(x){return x.cat===c.cat&&x.id!==c.id;});rel=relc.filter(function(x){return G.CALCS.indexOf(x)>i0;}).concat(relc.filter(function(x){return G.CALCS.indexOf(x)<i0;})).slice(0,4);
  var relEl=rel.length?h('section',{class:'rel'},[h('h2',{text:t('related')}),h('div',{class:'grid'},rel.map(card))]):null;
- app.appendChild(h('div',{class:'under'},[h('section',{class:'xps'},det),relEl]));if(relEl)reveal(relEl);
+ app.appendChild(h('div',{class:'under'},[xcEl,h('section',{class:'xps'},det),relEl]));app.appendChild(sbar);if(relEl)reveal(relEl);
 
  // ----- evaluation
  function readValues(vs){var v={},bad=null;c.fields.forEach(function(f){var x=vs[f.id];if(f.t==='n'){var n=parseNum(x);if(isNaN(n)&&!bad)bad=f;v[f.id]=n;}else if(f.t==='s'){var o=f.opts.filter(function(o){return String(o[0])===String(x);})[0];v[f.id]=o?o[0]:x;}else if(f.t==='c')v[f.id]=x==='1';else v[f.id]=x;});return{v:v,bad:bad};}
@@ -1338,7 +1651,7 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
  function markInvalid(els,f){var e=els[f.id];if(e&&e.setAttribute){e.setAttribute('aria-invalid','true');e.setAttribute('aria-describedby','outh');if(e.parentNode&&e.parentNode.classList&&e.parentNode.classList.contains('inp'))e.parentNode.classList.add('bad');}}
  function caution(){var g=G.CAUTION.groups[G.CAUTION.map[c.id]];if(!g)return null;return h('aside',{class:'caution',role:'note','aria-label':t('caution')+': '+g.title},[icon('M12 3.5l9.500 16.500H2.500zM12 10v4.500M12 17.500h.01',20),h('div',null,[h('strong',{text:t('caution')+' · '+g.title}),h('p',{text:g.text})])]);}
  function inputsList(vs){return c.fields.map(function(f){var x=vs[f.id],s;if(f.t==='n'){var u=unitOf(f);s=(isMoney(c,f)?curSym():'')+(groupable(c,f)?groupStr0(x):x)+(u?(u==='%'?'%':' '+u):'');}else if(f.t==='s'){var o=f.opts.filter(function(o){return String(o[0])===String(x);})[0];s=o?o[1]:x;}else if(f.t==='c')s=x==='1'?'Yes':'No';else if(f.t==='rows')s=x.length+' rows';else s=String(x).slice(0,80);return[f.label,s];});}
- function printSummary(){psum.textContent='';var A=inputsList(vals),B=cmp?inputsList(valsB):null;
+ function printSummary(){psum.textContent='';var A=inputsList(vals),B=cmp?inputsList(valsB):null;if(infOn&&real&&!cmp)A.push([t('infl'),nf(infR,0,2)+'% '+t('perYear')]);if(rnd&&!cmp)A.push([t('rnd'),rndName()]);
   var rows=A.map(function(r,i){return h('tr',null,[h('th',{scope:'row',text:r[0]}),h('td',{text:r[1]})].concat(B?[h('td',{text:B[i][1]})]:[]));});
   psum.appendChild(h('div',{class:'ph'},[h('div',{class:'pb'},[h('b',{text:'Ganaka'}),h('span',{text:' · EknathaLabs'})]),h('div',{class:'pd',text:new Date().toLocaleString(set.lang==='en'?undefined:set.lang)})]));
   psum.appendChild(h('h2',{text:c.name}));
@@ -1358,64 +1671,173 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
   lastText=texts.join('\n')+'\n';out.appendChild(h('p',{class:'note',text:t('cmpNote')}));
   var cs=caution();if(cs)out.appendChild(cs);announce(t('scenA')+' '+fmt(a.o.res[0])+', '+t('scenB')+' '+fmt(b.o.res[0]));}
 
- function run(){out.textContent='';clearInvalid();history.replaceState(null,'',shareUrl().replace(location.origin,''));lastText='';printSummary();
+ // ----- result tools: rounding, inflation
+ function rndName(){return{0:t('rndExact'),1:t('rndWhole'),100:t('rnd100'),1000:t('rnd1000')}[rnd]||t('rndExact');}
+ function buildRtools(){rtools.textContent='';
+  var sel=h('select',{id:'rnd'},[[0,t('rndExact')],[1,t('rndWhole')],[100,t('rnd100')],[1000,t('rnd1000')]].map(function(o){return h('option',{value:String(o[0]),text:o[1]});}));sel.value=String(rnd);
+  sel.addEventListener('change',function(){rnd=parseInt(sel.value,10)||0;store.set('ga-rnd',String(rnd));lastHero=null;prevTxt=null;run();});
+  rtools.appendChild(h('div',{class:'rt'},[h('label',{for:'rnd',text:t('rnd')}),sel]));
+  if(real&&real.idx.length){var ck=h('input',{type:'checkbox',id:'infon'}),rt=h('input',{type:'text',inputmode:'decimal',id:'infr',value:String(infR),'aria-label':t('inflRate'),size:3,autocomplete:'off'});ck.checked=infOn;rt.disabled=!infOn;
+   ck.addEventListener('change',function(){infOn=ck.checked;rt.disabled=!infOn;lastHero=null;prevTxt=null;run();});
+   rt.addEventListener('input',function(){var x=parseNum(rt.value);if(isFinite(x)&&x>=0&&x<100){infR=x;store.set('ga-infr',String(x));lastHero=null;later();}});
+   rtools.appendChild(h('div',{class:'rt inf'},[h('span',{class:'ck'},[ck,h('label',{for:'infon',text:t('infl')})]),h('span',{class:'rr'},[rt,h('label',{for:'infr',text:'% '+t('perYear')})])]));}}
+ function deflate(o0,v){if(!real||!real.idx.length)return null;var yrs=real.yrs(v);if(!isFinite(yrs)||yrs<=0)return null;var f=Math.pow(1+infR/100,yrs),res=o0.res.map(function(r,i){if(real.idx.indexOf(i)<0||typeof r.value!=='number')return r;var n={};for(var k in r)n[k]=r[k];n.value=r.value/f;n.label=r.label+' '+t('inToday');return n;}),o2={};for(var k in o0)o2[k]=o0[k];o2.res=res;return{o:o2,yrs:yrs,nom:o0.res.filter(function(r){return r.hero;})[0]||o0.res[0]};}
+
+ // ----- changes since the last calculation
+ function snap(){var o={};c.fields.forEach(function(f){o[f.id]=f.t==='rows'?null:String(vals[f.id]);});return o;}
+ function shortV(f,x){if(f.t==='n'){var u=unitOf(f);return(isMoney(c,f)?curSym():'')+(groupable(c,f)?groupStr0(x):x)+(u?(u==='%'?'%':' '+u):'');}if(f.t==='s'){var o=f.opts.filter(function(o){return String(o[0])===String(x);})[0];return o?o[1]:x;}if(f.t==='c')return x==='1'?'Yes':'No';return String(x).slice(0,18);}
+ function changedList(){var out=[];if(!prevVals)return out;c.fields.forEach(function(f){if(f.t==='rows'||prevVals[f.id]==null)return;var a=prevVals[f.id],b=String(vals[f.id]);if(a!==b)out.push(f.label.replace(/\s*\(.*\)/,'')+' '+shortV(f,a)+' → '+shortV(f,b));});return out;}
+ function deltaOf(hero){if(!lastHero||lastHero.label!==hero.label||typeof hero.value!=='number'||typeof lastHero.value!=='number'||!isFinite(hero.value)||hero.kind==='pre'||hero.kind==='text')return null;var d=hero.value-lastHero.value;if(Math.abs(d)<1e-9)return null;var up=d>0,good=DIR_LOW.test(hero.label)?!up:DIR_HIGH.test(hero.label)?up:null;
+  return h('div',{class:'delta'+(good==null?'':good?' good':' bad'),role:'status'},[h('b',{text:(up?'▲ +':'▼ −')+fmt({value:Math.abs(d),kind:hero.kind,unit:hero.unit})}),' '+t('vsBefore')]);}
+
+ // ----- what-if nudges
+ function applyNudge(s){for(var k in s)vals[k]=String(parseFloat(Number(s[k]).toFixed(6)));renderWork();run();announce(t('applied'));}
+ function nudges(v){var f=G.NUDGE[c.id];if(!f)return null;var list;try{list=f(v,function(over){try{return c.calc(Object.assign({},v,over));}catch(e){return null;}},F);}catch(e){return null;}if(!list||!list.length)return null;
+  return h('div',{class:'nudges',role:'group','aria-label':t('nudge')},[h('div',{class:'nh',text:t('nudge')})].concat(list.slice(0,2).map(function(n){return h('div',{class:'nd'},[h('span',{text:n.t}),h('button',{type:'button',class:'lnk',text:t('apply'),onclick:function(){applyNudge(n.s);}})]);})));}
+
+ // ----- exports: every image, CSV and printout carries the Ganaka watermark
+ var WM='Ganaka · ganaka.eknathalabs.com';
+ function csvEsc(x){x=String(x==null?'':x);return /[",\n\r]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;}
+ function fileDown(name,blob){var u=URL.createObjectURL(blob),a=h('a',{href:u,download:name});document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(u);a.remove();},800);}
+ function csvDown(name,rows){fileDown(name,new Blob(['﻿'+rows.map(function(r){return r.map(csvEsc).join(',');}).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));}
+ function dstamp(){return new Date().toISOString().slice(0,10);}
+ function rnum(x){return typeof x==='number'?Math.round(x*100)/100:x;}
+ function flat(x){return String(x).replace(/\s*\n\s*/g,' ');}
+ function csvInputs(rows){rows.push([t('inputs'),t('value'),'','Source']);inputsList(vals).forEach(function(r){rows.push([r[0],r[1],'',WM]);});if(infOn&&real)rows.push([t('infl'),nf(infR,0,2)+'% '+t('perYear'),'',WM]);}
+ function csvResult(){var x=lastCtx;if(!x)return;var rows=[[WM],[c.name],[t('generated'),new Date().toLocaleString()],[]];csvInputs(rows);rows.push([]);
+  rows.push([t('result'),t('asShown'),t('number'),'Source']);x.o.res.forEach(function(r){rows.push([r.label,flat(typeof r.value==='string'?r.value:fmt(r)),typeof r.value==='number'?rnum(r.value):'',WM]);});
+  var tb=x.o0.table;if(tb){rows.push([]);rows.push([tb.title]);rows.push(tb.cols.concat(['Source']));tb.rows.forEach(function(r){rows.push(r.map(rnum).concat([WM]));});}
+  rows.push([]);rows.push([t('printNote')]);rows.push([WM]);csvDown(c.id+'-ganaka-'+dstamp()+'.csv',rows);toast(t('csvSaved'));}
+ function schedOf(){var f=G.SCHEDULE[c.id];if(!f||!lastCtx)return null;try{return f(lastCtx.v);}catch(e){return null;}}
+ function csvSched(){var s=schedOf();if(!s)return;var rows=[[WM],[s.title],[c.name],[t('generated'),new Date().toLocaleString()]];if(s.note)rows.push([s.note]);rows.push([]);csvInputs(rows);rows.push([]);
+  rows.push([t('yearly')]);rows.push(s.ycols.concat(['Source']));s.yrows.forEach(function(r){rows.push(r.map(rnum).concat([WM]));});rows.push([]);
+  rows.push([t('monthly')]);rows.push(s.cols.concat(['Source']));s.rows.forEach(function(r){rows.push(r.map(rnum).concat([WM]));});rows.push([]);rows.push([t('printNote')]);rows.push([WM]);csvDown(c.id+'-schedule-ganaka-'+dstamp()+'.csv',rows);toast(t('csvSaved'));}
+ function printSched(){var s=schedOf();if(!s)return;var old=$('.schedp');if(old)old.remove();
+  function tbl(cols,kinds,rows,cap){return h('table',{class:'pin2 stb'},[h('caption',{text:cap}),h('thead',null,[h('tr',null,cols.map(function(x){return h('th',{scope:'col',text:x});}))]),h('tbody',null,rows.map(function(r){return h('tr',null,r.map(function(v,i){return h('td',{text:typeof v==='number'?fmt({value:v,kind:kinds[i]==='text'?'num':kinds[i]}):String(v)});}));}))]);}
+  var box=h('div',{class:'schedp print-only'},[h('div',{class:'psum'},[h('div',{class:'ph'},[h('div',{class:'pb'},[h('b',{text:'Ganaka'}),h('span',{text:' · EknathaLabs'})]),h('div',{class:'pd',text:new Date().toLocaleString(set.lang==='en'?undefined:set.lang)})]),h('h2',{text:s.title}),s.note?h('p',{class:'pdis',text:s.note}):null]),
+   tbl(['',t('value')],['text','text'],inputsList(vals),t('inputs')),tbl(s.ycols,s.ykinds,s.yrows,t('yearly')),tbl(s.cols,s.kinds,s.rows,t('monthly')),h('p',{class:'pdis',text:t('printNote')})]);
+  app.appendChild(box);document.body.setAttribute('data-print','sched');
+  function clean(){document.body.removeAttribute('data-print');box.remove();window.removeEventListener('afterprint',clean);}
+  window.addEventListener('afterprint',clean);setTimeout(function(){window.print();},60);}
+ function wrapText(g,text,x,y,maxW,lh,maxL){var words=String(text).split(/\s+/),line='',n=0;for(var i=0;i<words.length;i++){var tt=line?line+' '+words[i]:words[i];if(g.measureText(tt).width>maxW&&line){n++;if(n>=maxL){g.fillText(line.replace(/[ ,.;:]+$/,'')+'…',x,y);return;}g.fillText(line,x,y);y+=lh;line=words[i];}else line=tt;}g.fillText(line,x,y);}
+ function cardCanvas(){return new Promise(function(done){var W=1200,H=630,cv=document.createElement('canvas');cv.width=W;cv.height=H;var g=cv.getContext('2d'),x=lastCtx,hero=x.hero;
+  var fl=[];try{fl=[document.fonts.load('800 80px "Inter Var"'),document.fonts.load('700 34px Poppins'),document.fonts.load('400 26px Poppins')];}catch(e){}
+  Promise.all(fl).catch(function(){}).then(function(){
+   var bg=g.createLinearGradient(0,0,W,H);bg.addColorStop(0,'#2a2870');bg.addColorStop(1,'#1c1b4b');g.fillStyle=bg;g.fillRect(0,0,W,H);
+   var gl=g.createRadialGradient(W,0,0,W,0,760);gl.addColorStop(0,'rgba(255,180,0,.30)');gl.addColorStop(1,'rgba(255,180,0,0)');g.fillStyle=gl;g.fillRect(0,0,W,H);
+   g.fillStyle='#ffb400';g.beginPath();if(g.roundRect)g.roundRect(56,44,60,60,16);else g.rect(56,44,60,60);g.fill();
+   g.save();g.translate(66,54);g.scale(40/36,40/36);g.translate(-14,-14);g.fillStyle='#1c1b4b';try{g.fill(new Path2D(G.MARK));}catch(e){}g.restore();
+   g.textBaseline='alphabetic';g.fillStyle='#fff9ee';g.font='700 34px Poppins, sans-serif';g.fillText('Ganaka',132,82);g.font='400 19px Poppins, sans-serif';g.fillStyle='#d8d7f5';g.fillText('EknathaLabs',132,106);
+   g.textAlign='right';g.font='600 26px Poppins, sans-serif';g.fillStyle='#d8d7f5';g.fillText(c.name,W-56,84);g.textAlign='left';
+   g.font='600 30px Poppins, sans-serif';g.fillStyle='#d8d7f5';g.fillText(hero.label,56,196);
+   var vt=String(fmt(hero)).split('\n')[0],fs=118;g.font='800 '+fs+'px "Inter Var", Poppins, sans-serif';while(g.measureText(vt).width>W-112&&fs>44){fs-=4;g.font='800 '+fs+'px "Inter Var", Poppins, sans-serif';}
+   var by=196+fs*.92;g.fillStyle='#ffb400';g.fillText(vt,56,by);
+   g.font='400 28px Poppins, sans-serif';g.fillStyle='#fff9ee';if(x.say)wrapText(g,x.say,56,by+52,W-112,40,3);
+   var others=x.o.res.filter(function(r){return r!==hero&&typeof r.value==='number'&&r.kind!=='pre';}).slice(0,3);
+   others.forEach(function(r,i){var bx=56+i*372;g.fillStyle='rgba(255,255,255,.09)';g.beginPath();if(g.roundRect)g.roundRect(bx,H-196,350,92,16);else g.rect(bx,H-196,350,92);g.fill();g.font='400 20px Poppins, sans-serif';g.fillStyle='#d8d7f5';g.fillText(r.label.length>26?r.label.slice(0,25)+'…':r.label,bx+20,H-164);g.font='700 32px "Inter Var", Poppins, sans-serif';g.fillStyle='#fff9ee';g.fillText(String(fmt(r)).slice(0,18),bx+20,H-124);});
+   g.fillStyle='rgba(0,0,0,.22)';g.fillRect(0,H-64,W,64);g.fillStyle='#fff9ee';g.font='600 22px Poppins, sans-serif';g.fillText('ganaka.eknathalabs.com',56,H-24);g.textAlign='right';g.font='400 19px Poppins, sans-serif';g.fillStyle='#d8d7f5';g.fillText(t('printNote'),W-56,H-24);g.textAlign='left';
+   g.save();g.translate(W/2,H/2);g.rotate(-24*Math.PI/180);g.font='700 30px Poppins, sans-serif';g.fillStyle='rgba(255,249,238,.075)';g.textAlign='center';for(var yy=-720,r=0;yy<=720;yy+=120,r++)for(var xx=-1300+(r%2?230:0);xx<=1300;xx+=460)g.fillText(WM,xx,yy);g.restore();
+   cv.toBlob(function(b){done(b);},'image/png');});});}
+ function summaryText(){return c.name+'\n'+lastText.trim()+'\n'+shareUrl(true)+'\n— '+WM;}
+ function shareImage(){if(!lastCtx)return;toast(t('imgBusy'));cardCanvas().then(function(b){if(!b)return;var file=null;try{file=new File([b],c.id+'-ganaka.png',{type:'image/png'});}catch(e){}
+  if(file&&navigator.canShare&&navigator.share&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:c.name,text:summaryText()}).catch(function(e){if(e&&e.name!=='AbortError')fileDown(c.id+'-ganaka-'+dstamp()+'.png',b);});}
+  else{fileDown(c.id+'-ganaka-'+dstamp()+'.png',b);toast(t('imgSaved'));}});}
+ function whatsapp(){window.open('https://wa.me/?text='+encodeURIComponent(summaryText()),'_blank','noopener');}
+ var ICP={copy:'M9 9h10v11H9zM5 15V4h10',img:'M4 5h16v14H4zM9 11a1.800 1.800 0 100-3.600 1.800 1.800 0 000 3.600zM4 17l5-5 4 4 3-3 4 4',wa:'M4 20l1.300-4.200A8 8 0 1112 20a8 8 0 01-3.800-1L4 20zM9.500 8.500c-.3 1.800 1.700 4.800 4.800 5.200l1.200-1.300-1.800-.9-.8.800a4 4 0 01-1.900-1.900l.8-.8-.9-1.800z',csv:'M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19h14',print:'M7 9V4h10v5M7 17H5V9h14v8h-2M7 14h10v6H7z'};
+ function ib(label,d,fn){return h('button',{type:'button',class:'abtn sm',onclick:fn},[icon(d,16),h('span',{text:label})]);}
+ function actionsRow(){var kids=[ib(t('copyRes'),ICP.copy,function(){copy(resText(),t('copiedRes'));}),ib(t('shareImg'),ICP.img,shareImage),ib(t('whatsapp'),ICP.wa,whatsapp),ib(t('csv'),ICP.csv,csvResult),ib(t('print'),ICP.print,function(){window.print();})];
+  if(G.SCHEDULE[c.id]){kids.push(ib(t('schedCsv'),ICP.csv,csvSched));kids.push(ib(t('schedPrint'),ICP.print,printSched));}
+  return h('div',{class:'ract',role:'group','aria-label':t('resultActions')},kids);}
+
+ function run(){out.textContent='';clearInvalid();history.replaceState(null,'',shareUrl().replace(location.origin,''));lastText='';lastCtx=null;printSummary();
   var A=evalCalc(vals);
-  if(cmp){var B=evalCalc(valsB);if(A.bad)markInvalid(elsA,A.bad);if(B.bad)markInvalid(elsB,B.bad);renderCompare(A,B);return;}
-  if(A.bad){markInvalid(elsA,A.bad);showErr(t('errNum',{f:A.bad.label}));return;}
-  if(A.err){showErr(A.err);return;}
-  var o=A.o,res=o.res,hero=res.filter(function(r){return r.hero;})[0]||res[0];
+  function noBar(){if(sIO)sIO.disconnect();sbar.hidden=true;}
+  if(cmp){var B=evalCalc(valsB);if(A.bad)markInvalid(elsA,A.bad);if(B.bad)markInvalid(elsB,B.bad);lastCharts=[];noBar();renderCompare(A,B);return;}
+  if(A.bad){markInvalid(elsA,A.bad);noBar();showErr(t('errNum',{f:A.bad.label}));return;}
+  if(A.err){noBar();showErr(A.err);return;}
+  var o0=A.o,o=o0,nom=null;
+  if(infOn&&real){var dd=deflate(o0,A.v);if(dd){o=dd.o;nom=dd;}}
+  var res=o.res,hero=res.filter(function(r){return r.hero;})[0]||res[0];
   var hs=hints(c,A.v);if(hs.length)out.appendChild(h('div',{class:'hint',role:'status'},[icon('M12 3.5a8.500 8.500 0 100 17 8.500 8.500 0 000-17zM12 11v5M12 8h.01',18),h('div',null,hs.map(function(x){return h('p',{text:x});}))]));
-  var vEl=h('div',{class:'v'+(hero.kind==='pre'?' pre':''),text:fmt(hero)}),hv=h('div',{class:'hero-res'},[h('div',{class:'l',text:hero.label}),vEl]);if(hero.swatch)vEl.prepend(h('span',{class:'sw',style:'background:'+hero.swatch}));
+  var same=!!(lastHero&&lastHero.label===hero.label),numeric=!c.live&&!hero.swatch&&hero.kind!=='pre'&&hero.kind!=='text'&&typeof hero.value==='number'&&isFinite(hero.value);
+  var vEl=h('div',{class:'v'+(hero.kind==='pre'?' pre':'')}),hv=h('div',{class:'hero-res'},[h('div',{class:'l',text:hero.label}),vEl]),ht=fmt(hero);
+  if(numeric){setNum(vEl,ht,same?prevTxt:null);prevTxt=ht;}else{vEl.textContent=ht;prevTxt=null;}
+  if(hero.swatch)vEl.prepend(h('span',{class:'sw',style:'background:'+hero.swatch}));
   if(hero.kind==='cur'&&isFinite(hero.value)&&Math.abs(hero.value)>=1&&Math.abs(hero.value)<1e15){hv.appendChild(h('div',{class:'w',text:t('inWords')+': '+wordsOf(hero.value)}));}
-  var say=info.say&&(function(){try{return info.say(A.v,o,F);}catch(e){return null;}})();if(say)hv.appendChild(h('p',{class:'say',text:say}));
+  var dl=same?deltaOf(hero):null;if(dl)hv.appendChild(dl);
+  var chg=changedList();if(chg.length)hv.appendChild(h('div',{class:'dchg'},[t('changed')+': '+chg.slice(0,2).join(' · ')+(chg.length>2?' +'+(chg.length-2):'')]));
+  var sayTxt=null;if(nom){sayTxt=t('inflSay',{r:nf(infR,0,2),nom:F(nom.nom.kind,nom.nom.value),y:nf(nom.yrs,0,1),real:F(hero.kind,hero.value)});}else{try{sayTxt=G.sayFor(c,A.v,o,F);}catch(e){sayTxt=null;}}
+  if(sayTxt)hv.appendChild(h('p',{class:'say',text:sayTxt}));
   out.appendChild(hv);lastText=hero.label+': '+fmt(hero)+'\n';
-  if(!c.live&&!reduced()&&lastHero&&lastHero.label===hero.label&&typeof hero.value==='number'&&typeof lastHero.value==='number'&&isFinite(hero.value)&&hero.kind!=='pre'&&hero.kind!=='plain'&&lastHero.value!==hero.value&&!hero.swatch){tweenText(vEl,lastHero.value,hero.value,hero);hv.classList.remove('pulse');void hv.offsetWidth;hv.classList.add('pulse');}
+  if(dl&&!reduced()){hv.classList.add('pulse');}
   lastHero={label:hero.label,value:hero.value};
+  var nd=nudges(A.v);if(nd)out.appendChild(nd);
   var rest=res.filter(function(r){return r!==hero;});if(rest.length){var g=h('div',{class:'res'});rest.forEach(function(r){var vv=h('div',{class:'v'+(r.kind==='pre'?' pre':''),text:fmt(r)});g.appendChild(h('div',null,[h('div',{class:'l',text:r.label}),vv]));lastText+=r.label+': '+fmt(r).replace(/\n/g,' ')+'\n';});out.appendChild(g);}
-  if(o.chart||o.chart2){var cw=h('div',{class:'charts'});if(o.chart)cw.appendChild(chart(o.chart));if(o.chart2)cw.appendChild(chart(o.chart2));out.appendChild(cw);}
+  out.appendChild(actionsRow());
+  if(o.chart||o.chart2){var cw=h('div',{class:'charts'}),nc=[];[o.chart,o.chart2].forEach(function(ch,i){if(!ch)return;var b=chart(ch,lastCharts[i]);cw.appendChild(b);nc[i]=b._st;});lastCharts=nc;out.appendChild(cw);}else lastCharts=[];
   if(o.table)out.appendChild(table(o.table));
+  if(nom)out.appendChild(h('p',{class:'note',text:t('inflNote')}));
   if(o.note)out.appendChild(h('p',{class:'note',text:o.note}));
   var cs=caution();if(cs)out.appendChild(cs);
+  lastCtx={o:o,o0:o0,v:A.v,hero:hero,say:sayTxt};prevVals=snap();paintExplain(A.v,o0);
+  sbar.querySelector('.l').textContent=hero.label;sbar.querySelector('.v').textContent=ht;
+  if('IntersectionObserver' in window){if(!sIO)sIO=new IntersectionObserver(function(es){var e=es[es.length-1];sbar.hidden=!!e.isIntersecting;},{threshold:.15});sIO.disconnect();sIO.observe(hv);}
   announce(hero.label+': '+fmt(hero));}
  function wordsOf(v){var neg=v<0,a=Math.abs(v),r=Math.round(a*100)/100,ip=Math.floor(r+1e-9),fr=Math.round((r-ip)*100),w=G.words(ip,fmtMode()==='in'),s=curSym().trim(),U={'₹':['rupees','paise'],'$':['dollars','cents'],'€':['euros','cents'],'£':['pounds','pence']}[s];
   if(ip===0)w='zero';var o=w;if(U)o+=' '+U[0];if(fr>0){o+=' and '+G.words(fr,false)+(U?' '+U[1]:' hundredths');}o=o.charAt(0).toUpperCase()+o.slice(1);return(neg?'Minus '+o.charAt(0).toLowerCase()+o.slice(1):o);}
- run();if(c.live)timer=setInterval(run,1000);}
+ buildRtools();run();if(c.live)timer=setInterval(run,1000);}
 
 // ---------- charts and table
 var PAL=['#2456b8','#e63e2d','#1a7a48','#c78b00','#6a3fc0','#0a6f7d'];
 function niceStep(max,n){var raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p;}
-function chart(ch){var box=h('figure',{class:'chart '+ch.type}),tip=h('div',{class:'tip',hidden:true,'aria-live':'polite'});
+function anim(dur,fn){var t0=performance.now();(function step(now){var k=Math.min(1,(now-t0)/dur);fn(1-Math.pow(1-k,3));if(k<1)requestAnimationFrame(step);})(t0);}
+function celebrate(host,msg){if(msg)toast(msg);if(reduced())return;var c=h('div',{class:'confetti','aria-hidden':'true'}),cols=['#ffb400','#e63e2d','#1a7a48','#2456b8','#6a3fc0'];for(var i=0;i<18;i++){var s=h('i'),a=i/18*Math.PI*2+Math.random()*.4,d=60+Math.random()*70;s.style.setProperty('--x',Math.cos(a)*d+'px');s.style.setProperty('--y',Math.sin(a)*d-30+'px');s.style.setProperty('--r',Math.round(Math.random()*540-270)+'deg');s.style.background=cols[i%5];s.style.animationDelay=Math.round(Math.random()*80)+'ms';c.appendChild(s);}host.appendChild(c);setTimeout(function(){c.remove();},1400);}
+function chart(ch,prev){var box=h('figure',{class:'chart '+ch.type}),tip=h('div',{class:'tip',hidden:true,'aria-live':'polite'}),morph=!reduced()&&!document.hidden;
  function place(x,y){var r=box.getBoundingClientRect(),w=tip.offsetWidth||140;var L=Math.max(4,Math.min(r.width-w-4,x-w/2));tip.style.left=L+'px';tip.style.top=Math.max(0,y-tip.offsetHeight-12)+'px';}
- if(ch.type==='donut'){var tot=ch.data.reduce(function(a,d){return a+Math.max(0,d[1]);},0)||1,svg=sv('svg',{viewBox:'0 0 120 120',role:'img','aria-label':ch.data.map(function(d){return d[0]+' '+Math.round(d[1]/tot*100)+'%';}).join(', ')}),a0=-Math.PI/2,R=44;
-  ch.data.forEach(function(d,i){var fr=Math.max(0,d[1])/tot,a1=a0+fr*2*Math.PI,p;if(fr>=.9999)p=sv('circle',{cx:60,cy:60,r:R});else if(fr>0){var x0=60+R*Math.cos(a0),y0=60+R*Math.sin(a0),x1=60+R*Math.cos(a1),y1=60+R*Math.sin(a1);p=sv('path',{d:'M'+x0+' '+y0+'A'+R+' '+R+' 0 '+(fr>.5?1:0)+' 1 '+x1+' '+y1});}
-   if(p){p.setAttribute('fill','none');p.setAttribute('stroke',PAL[i%6]);p.setAttribute('stroke-width',20);p.setAttribute('pathLength',100);p.setAttribute('class','seg');p.style.setProperty('--i',i);
-    var show=function(ev){var r=box.getBoundingClientRect();tip.hidden=false;tip.textContent='';tip.appendChild(h('b',{text:d[0]}));tip.appendChild(h('span',{text:(ch.kind?F(ch.kind,d[1])+' · ':'')+Math.round(fr*100)+'%'}));place(ev.clientX-r.left,ev.clientY-r.top);};p.addEventListener('pointermove',show);p.addEventListener('pointerenter',show);p.addEventListener('pointerleave',function(){tip.hidden=true;});svg.appendChild(p);}a0=a1;});
+ if(ch.type==='donut'){var tot=ch.data.reduce(function(a,d){return a+Math.max(0,d[1]);},0)||1,svg=sv('svg',{viewBox:'0 0 120 120',role:'img','aria-label':ch.data.map(function(d){return d[0]+' '+Math.round(d[1]/tot*100)+'%';}).join(', ')}),R=44,tgt=ch.data.map(function(d){return Math.max(0,d[1])/tot;});
+  function arc(a0,a1){var fr=(a1-a0)/(2*Math.PI);if(fr<=.0001)return'';if(fr>=.9999)return'M'+(60+R)+' 60A'+R+' '+R+' 0 1 1 '+(60-R)+' 60A'+R+' '+R+' 0 1 1 '+(60+R)+' 60';var x0=60+R*Math.cos(a0),y0=60+R*Math.sin(a0),x1=60+R*Math.cos(a1),y1=60+R*Math.sin(a1);return'M'+x0+' '+y0+'A'+R+' '+R+' 0 '+(fr>.5?1:0)+' 1 '+x1+' '+y1;}
+  var segs=ch.data.map(function(d,i){var p=sv('path',{fill:'none',stroke:PAL[i%6],'stroke-width':20,pathLength:100,class:'seg',d:''});p.style.setProperty('--i',i);
+   var show=function(ev){var r=box.getBoundingClientRect();tip.hidden=false;tip.textContent='';tip.appendChild(h('b',{text:d[0]}));tip.appendChild(h('span',{text:(ch.kind?F(ch.kind,d[1])+' · ':'')+Math.round(tgt[i]*100)+'%'}));place(ev.clientX-r.left,ev.clientY-r.top);};p.addEventListener('pointermove',show);p.addEventListener('pointerenter',show);p.addEventListener('pointerleave',function(){tip.hidden=true;});svg.appendChild(p);return p;});
+  function paintD(fr){var a0=-Math.PI/2;fr.forEach(function(f,i){var a1=a0+f*2*Math.PI;segs[i].setAttribute('d',arc(a0,a1));a0=a1;});}
+  var from=morph&&prev&&prev.type==='donut'&&prev.fr&&prev.fr.length===tgt.length?prev.fr:null;
+  if(from){box.classList.add('morph');paintD(from);anim(420,function(e){paintD(tgt.map(function(x,i){return from[i]+(x-from[i])*e;}));});}else paintD(tgt);
   if(ch.centerLabel&&ch.kind){svg.appendChild(sv('text',{x:60,y:57,'text-anchor':'middle','font-size':6.5,fill:'currentColor','fill-opacity':.7,class:'ctr'},[]));svg.lastChild.textContent=ch.centerLabel;svg.appendChild(sv('text',{x:60,y:68,'text-anchor':'middle','font-size':11,'font-weight':700,fill:'currentColor',class:'ctr'},[]));svg.lastChild.textContent=compact(tot,ch.kind);}
-  box.appendChild(svg);box.appendChild(h('ul',{class:'legend'},ch.data.map(function(d,i){return h('li',null,[h('i',{style:'background:'+PAL[i%6]}),d[0]+': '+Math.round(Math.max(0,d[1])/tot*100)+'%']);})));}
+  box.appendChild(svg);box.appendChild(h('ul',{class:'legend'},ch.data.map(function(d,i){return h('li',null,[h('i',{style:'background:'+PAL[i%6]}),d[0]+': '+Math.round(Math.max(0,d[1])/tot*100)+'%']);})));box._st={type:'donut',fr:tgt};}
  else if(ch.type==='area'){var W=520,H=250,Lp=54,Rp=14,Tp=14,Bp=34,n=ch.x.length,pw=W-Lp-Rp,ph=H-Tp-Bp,kind=ch.kind||'cur',ser=ch.stack.slice(),cum=[],mx=0,i,s;
   for(s=0;s<ser.length;s++){cum[s]=[];for(i=0;i<n;i++)cum[s][i]=(s?cum[s-1][i]:0)+Math.max(0,ser[s].values[i]);}
   for(i=0;i<n;i++){mx=Math.max(mx,cum[ser.length-1][i],ch.line?ch.line.values[i]:0);}if(!(mx>0))mx=1;var stp=niceStep(mx,4),top=Math.ceil(mx/stp)*stp;
-  function X(i){return n<2?Lp+pw/2:Lp+i/(n-1)*pw;}function Y(v){return Tp+ph-v/top*ph;}
+  function X(i){return n<2?Lp+pw/2:Lp+i/(n-1)*pw;}function Y(v){return Math.max(Tp,Math.min(Tp+ph,Tp+ph-v/top*ph));}
   var svg2=sv('svg',{viewBox:'0 0 '+W+' '+H,role:'img',tabindex:0,'aria-label':(ch.title||'Chart')+': '+ser.map(function(x){return x.name;}).concat(ch.line?[ch.line.name]:[]).join(', ')+'. '+ch.xlabel+' '+ch.x[0]+' to '+ch.x[n-1]+'. Use the left and right arrow keys to read values.',class:'area'});
   for(var g=0;g<=top+1e-9;g+=stp){svg2.appendChild(sv('line',{x1:Lp,x2:W-Rp,y1:Y(g),y2:Y(g),class:'grid'}));var yl=sv('text',{x:Lp-6,y:Y(g)+3.5,'text-anchor':'end',class:'axis'});yl.textContent=compact(g,kind);svg2.appendChild(yl);}
   var step=Math.max(1,Math.ceil(n/6));for(i=0;i<n;i+=step){var xl=sv('text',{x:X(i),y:H-12,'text-anchor':'middle',class:'axis'});xl.textContent=ch.x[i];svg2.appendChild(xl);}
   var xt=sv('text',{x:Lp+pw/2,y:H-1,'text-anchor':'middle',class:'axis dim'});xt.textContent=ch.xlabel;svg2.appendChild(xt);
-  var grp=sv('g',{class:'reveal'});
-  for(s=ser.length-1;s>=0;s--){var d='M'+X(0)+' '+Y(s?cum[s-1][0]:0);for(i=0;i<n;i++)d+='L'+X(i)+' '+Y(cum[s][i]);for(i=n-1;i>=0;i--)d+='L'+X(i)+' '+Y(s?cum[s-1][i]:0);d+='Z';grp.appendChild(sv('path',{d:d,fill:PAL[s%6],'fill-opacity':.82}));}
-  if(ch.line){var ld='';for(i=0;i<n;i++)ld+=(i?'L':'M')+X(i)+' '+Y(ch.line.values[i]);grp.appendChild(sv('path',{d:ld,fill:'none',class:'lineS','stroke-width':2.5,'stroke-linejoin':'round'}));}
+  var pf=morph&&prev&&prev.type==='area'&&prev.n===n&&prev.cum&&prev.cum.length===cum.length&&!!prev.line===!!ch.line?prev:null,grp=sv('g',{class:pf?'':'reveal'}),pe=[],le=null;
+  for(s=ser.length-1;s>=0;s--){pe[s]=sv('path',{d:'',fill:PAL[s%6],'fill-opacity':.82});grp.appendChild(pe[s]);}
+  if(ch.line){le=sv('path',{d:'',fill:'none',class:'lineS','stroke-width':2.5,'stroke-linejoin':'round'});grp.appendChild(le);}
+  function paintA(cm,ln){for(var s=0;s<ser.length;s++){var d='M'+X(0)+' '+Y(s?cm[s-1][0]:0);for(var i=0;i<n;i++)d+='L'+X(i)+' '+Y(cm[s][i]);for(i=n-1;i>=0;i--)d+='L'+X(i)+' '+Y(s?cm[s-1][i]:0);pe[s].setAttribute('d',d+'Z');}if(le){var ld='';for(var j=0;j<n;j++)ld+=(j?'L':'M')+X(j)+' '+Y(ln[j]);le.setAttribute('d',ld);}}
+  var lineV=ch.line?ch.line.values.slice():null;
+  if(pf){paintA(pf.cum,pf.line);anim(420,function(e){paintA(cum.map(function(row,s){return row.map(function(q,i){var p=pf.cum[s][i];return p+(q-p)*e;});}),lineV&&lineV.map(function(q,i){var p=pf.line[i];return p+(q-p)*e;}));});}else paintA(cum,lineV);
   svg2.appendChild(grp);
   var guide=sv('line',{y1:Tp,y2:Tp+ph,class:'guide',style:'display:none'}),dots=[];svg2.appendChild(guide);
   (ch.line?[ch.line.values]:[]).concat(cum.map(function(c2){return c2;})).forEach(function(v,k){var dt=sv('circle',{r:4,class:'dot',style:'display:none',fill:ch.line&&k===0?'var(--text)':PAL[(ch.line?k-1:k)%6]});dots.push([dt,v]);svg2.appendChild(dt);});
-  var cur=-1;function showAt(k,cx,cy){k=Math.max(0,Math.min(n-1,k));cur=k;guide.style.display='';guide.setAttribute('x1',X(k));guide.setAttribute('x2',X(k));dots.forEach(function(p){p[0].style.display='';p[0].setAttribute('cx',X(k));p[0].setAttribute('cy',Y(p[1][k]));});
+  var cur=-1,playing=false,pt=null,pb=null,ro=h('div',{class:'playout','aria-hidden':'true'});
+  function showAt(k,cx,cy){k=Math.max(0,Math.min(n-1,k));cur=k;guide.style.display='';guide.setAttribute('x1',X(k));guide.setAttribute('x2',X(k));dots.forEach(function(p){p[0].style.display='';p[0].setAttribute('cx',X(k));p[0].setAttribute('cy',Y(p[1][k]));});
    tip.hidden=false;tip.textContent='';tip.appendChild(h('b',{text:ch.xlabel+' '+ch.x[k]}));ser.forEach(function(x,j){tip.appendChild(h('span',null,[h('i',{style:'background:'+PAL[j%6]}),x.name+': '+F(kind,x.values[k])]));});if(ch.line)tip.appendChild(h('span',null,[h('i',{class:'ln'}),ch.line.name+': '+F(kind,ch.line.values[k])]));
    var r=box.getBoundingClientRect(),sr=svg2.getBoundingClientRect();var px=(X(k)/W)*sr.width+(sr.left-r.left);place(px,cy!=null?cy:(sr.top-r.top)+Y(cum[ser.length-1][k])/H*sr.height);}
   function hide(){cur=-1;guide.style.display='none';dots.forEach(function(p){p[0].style.display='none';});tip.hidden=true;}
-  svg2.addEventListener('pointermove',function(e){var sr=svg2.getBoundingClientRect(),x=(e.clientX-sr.left)/sr.width*W;showAt(Math.round((x-Lp)/pw*(n-1)),e.clientX-box.getBoundingClientRect().left,e.clientY-box.getBoundingClientRect().top-4);});
-  svg2.addEventListener('pointerleave',function(){if(document.activeElement!==svg2)hide();});
-  svg2.addEventListener('keydown',function(e){var k=cur<0?0:cur;if(e.key==='ArrowRight')k++;else if(e.key==='ArrowLeft')k--;else if(e.key==='Home')k=0;else if(e.key==='End')k=n-1;else if(e.key==='Escape'){hide();return;}else return;e.preventDefault();showAt(k);});
-  svg2.addEventListener('focus',function(){showAt(cur<0?n-1:cur);});svg2.addEventListener('blur',hide);
+  function setPb(m){if(!pb)return;pb.textContent='';pb.appendChild(icon(m==='pause'?'M8 5v14M16 5v14':'M7 4.5l12 7.500-12 7.500z',16));pb.appendChild(h('span',{text:m==='pause'?t('pause'):m==='replay'?t('replay'):t('play')}));pb.setAttribute('aria-pressed',String(m==='pause'));}
+  function readout(k){ro.textContent=ch.xlabel+' '+ch.x[k]+': '+ser.map(function(x){return x.name+' '+compact(x.values[k],kind);}).concat(ch.line?[ch.line.name+' '+compact(ch.line.values[k],kind)]:[]).join(' · ');}
+  function stopP(){playing=false;cancelAnimationFrame(pt);ro.setAttribute('aria-hidden','true');if(pb&&pb.textContent.indexOf(t('pause'))>=0)setPb('play');}
+  function startP(){if(playing){stopP();return;}playing=true;setPb('pause');var D=Math.min(6500,Math.max(2800,n*170)),t0=performance.now(),from=cur>=0&&cur<n-1?cur:0;
+   (function stepP(now){if(!playing)return;var k=Math.min(1,(now-t0)/D),idx=Math.round(from+(n-1-from)*(1-Math.pow(1-k,2)));showAt(idx);readout(idx);if(k<1){pt=requestAnimationFrame(stepP);}else{playing=false;setPb('replay');ro.removeAttribute('aria-hidden');announce(ro.textContent);if(ch.line&&ch.line.values[n-1]<=.5)celebrate(box,t('debtFree'));}})(t0);}
+  svg2.addEventListener('pointermove',function(e){if(playing)stopP();var sr=svg2.getBoundingClientRect(),x=(e.clientX-sr.left)/sr.width*W;showAt(Math.round((x-Lp)/pw*(n-1)),e.clientX-box.getBoundingClientRect().left,e.clientY-box.getBoundingClientRect().top-4);});
+  svg2.addEventListener('pointerleave',function(){if(!playing&&document.activeElement!==svg2)hide();});
+  svg2.addEventListener('keydown',function(e){var k=cur<0?0:cur;if(e.key==='ArrowRight')k++;else if(e.key==='ArrowLeft')k--;else if(e.key==='Home')k=0;else if(e.key==='End')k=n-1;else if(e.key==='Escape'){stopP();hide();return;}else return;e.preventDefault();stopP();showAt(k);});
+  svg2.addEventListener('focus',function(){if(!playing)showAt(cur<0?n-1:cur);});svg2.addEventListener('blur',function(){if(!playing)hide();});
   if(ch.title)box.appendChild(h('figcaption',{text:ch.title}));box.appendChild(svg2);
-  box.appendChild(h('ul',{class:'legend row'},ser.map(function(x,j){return h('li',null,[h('i',{style:'background:'+PAL[j%6]}),x.name]);}).concat(ch.line?[h('li',null,[h('i',{class:'ln'}),ch.line.name])]:[])));}
+  box.appendChild(h('ul',{class:'legend row'},ser.map(function(x,j){return h('li',null,[h('i',{style:'background:'+PAL[j%6]}),x.name]);}).concat(ch.line?[h('li',null,[h('i',{class:'ln'}),ch.line.name])]:[])));
+  if(!reduced()&&n>2){pb=h('button',{type:'button',class:'abtn sm play','aria-label':t('play')+': '+(ch.title||ch.xlabel),onclick:startP});setPb('play');box.appendChild(h('div',{class:'playbar'},[pb,ro]));}
+  box._st={type:'area',n:n,cum:cum,line:lineV};}
  else if(ch.type==='plot'){var W2=360,H2=200,P=28,y0=ch.y0,y1=ch.y1;if(y1===y0){y1+=1;y0-=1;}var svg3=sv('svg',{viewBox:'0 0 '+W2+' '+H2,style:'max-width:480px;width:100%',role:'img','aria-label':'Graph of the function'});
   function X2(x){return P+(x-ch.x0)/(ch.x1-ch.x0)*(W2-P-8);}function Y2(y){return H2-P-(y-y0)/(y1-y0)*(H2-P-8);}
   svg3.appendChild(sv('rect',{x:P,y:8,width:W2-P-8,height:H2-P-8,fill:'none',stroke:'currentColor','stroke-opacity':.3}));
@@ -1429,7 +1851,33 @@ function table(tb){var th=h('tr',null,tb.cols.map(function(c){return h('th',{sco
  if(tb.rows.length>8){var btn=h('button',{type:'button',class:'abtn more','aria-expanded':'false',text:t('showAll',{n:tb.rows.length}),onclick:function(){var o=!wrap.classList.contains('open');wrap.classList.toggle('open',o);btn.setAttribute('aria-expanded',String(o));btn.textContent=o?t('showLess'):t('showAll',{n:tb.rows.length});}});box.appendChild(btn);}
  return box;}
 
+// ---------- explainer diagrams (drawn from the visitor's own numbers)
+function diagram(kind,v,o){var W=320,H=150,s=sv('svg',{viewBox:'0 0 '+W+' '+H,role:'img',class:'dg'}),lab='';
+ function T(x,y,txt,a,cls){var e=sv('text',{x:x,y:y,'text-anchor':a||'start',class:cls||'dt'});e.textContent=txt;s.appendChild(e);return e;}
+ function B(x,y,w,hh,fill,r){var e=sv('rect',{x:x,y:y,width:Math.max(0,w),height:Math.max(0,hh),rx:r==null?5:r,fill:fill});s.appendChild(e);return e;}
+ if(kind==='emi'){var r=v.rate/1200,e=o.res[0].value,i1=v.P*r,i2=e/(1+r)*r;
+  [['First EMI',i1,34],['Last EMI',i2,98]].forEach(function(b){var wI=Math.max(0,Math.min(1,b[1]/e))*260,wP=260-wI;T(30,b[2]-8,b[0],'start','dl');B(30,b[2],wP,28,PAL[0]);B(30+wP,b[2],wI,28,PAL[1]);if(wP>80)T(30+wP/2,b[2]+18,'Principal '+Math.round(wP/2.6)+'%','middle','dw');if(wI>70)T(30+wP+wI/2,b[2]+18,'Interest '+Math.round(wI/2.6)+'%','middle','dw');});
+  lab='One EMI split into principal and interest: the first month compared with the last.';}
+ else if(kind==='sip'){var rows=o.table&&o.table.rows;if(!rows||rows.length<2)return null;var ix=[Math.floor((rows.length-1)/3),Math.floor((rows.length-1)*2/3),rows.length-1].filter(function(x,i,a){return a.indexOf(x)===i;}),mx=rows[rows.length-1][3]||1;
+  ix.forEach(function(k,j){var r=rows[k],hv=r[3]/mx*92,hi=r[1]/mx*92,x=40+j*86;B(x,118-hv,56,hv-hi,PAL[2],4);B(x,118-hi,56,hi,PAL[0],4);T(x+28,134,'Year '+r[0],'middle','dl');T(x+28,118-hv-5,compact(r[3],'cur'),'middle','dt');});
+  T(300,46,'Invested','end','dl');B(244,52,10,10,PAL[0],2);T(300,70,'Growth','end','dl');B(250,76,10,10,PAL[2],2);lab='Bars show the amount you invested and the growth on top of it, over the years.';}
+ else if(kind==='growth'){var P=v.P,rt=v.rate/100,yrs=Math.max(1,v.yrs);if(!(P>0)||!isFinite(rt)||!isFinite(yrs))return null;var mxv=P*Math.pow(1+rt,yrs),pts=[[],[]];for(var k=0;k<=24;k++){var tt=yrs*k/24,x=26+tt/yrs*210,c1=P*Math.pow(1+rt,tt),s1=P*(1+rt*tt);pts[0].push(x.toFixed(1)+' '+(120-(c1-P)/(mxv-P||1)*90).toFixed(1));pts[1].push(x.toFixed(1)+' '+(120-(s1-P)/(mxv-P||1)*90).toFixed(1));}
+  s.appendChild(sv('line',{x1:26,x2:240,y1:120,y2:120,class:'grid'}));s.appendChild(sv('polyline',{points:pts[1].join(' '),fill:'none',stroke:PAL[3],'stroke-width':2.5,'stroke-dasharray':'5 4'}));s.appendChild(sv('polyline',{points:pts[0].join(' '),fill:'none',stroke:PAL[2],'stroke-width':3}));
+  T(246,34,'Compounding','start','dl');T(246,48,compact(mxv,'cur'),'start','dt');T(246,86,'Simple interest','start','dl');T(246,100,compact(P*(1+rt*yrs),'cur'),'start','dt');T(26,138,'Today','start','dl');T(236,138,yrs+' years','end','dl');lab='Growth with compounding (solid) compared with simple interest (dashed), compounded once a year.';}
+ else if(kind==='bmi'){var bv=o.res[0].value;if(!isFinite(bv))return null;var z=[[14,18.5,'#2456b8','Under'],[18.5,25,'#1a7a48','Healthy'],[25,30,'#c78b00','Over'],[30,40,'#e63e2d','Obese']];function bx(x){return 20+(Math.max(14,Math.min(40,x))-14)/26*280;}
+  z.forEach(function(q){B(bx(q[0]),70,bx(q[1])-bx(q[0]),24,q[2],0);T((bx(q[0])+bx(q[1]))/2,86,q[3],'middle','dw');});[18.5,25,30].forEach(function(b){T(bx(b),112,String(b),'middle','dl');});
+  var mxp=bx(bv);s.appendChild(sv('path',{d:'M'+mxp+' 66l-7-12h14z',fill:'currentColor'}));T(Math.max(40,Math.min(280,mxp)),44,'Your BMI '+Math.round(bv*10)/10,'middle','dt');lab='A BMI scale from underweight to obese, with your result marked.';}
+ else if(kind==='gst'){var net=o.res[0].value,tax=o.res[1].value,gr=o.res[2].value;if(!(gr>0))return null;var wN=net/gr*260;B(30,48,wN,34,PAL[0]);B(30+wN,48,260-wN,34,PAL[1]);T(30+wN/2,70,'Price','middle','dw');if(260-wN>34)T(30+wN+(260-wN)/2,70,'GST','middle','dw');T(30,100,'Before tax '+F('cur',net),'start','dl');T(290,100,'Tax '+F('cur',tax),'end','dl');T(160,126,'Total '+F('cur',gr),'middle','dt');lab='Price before tax plus GST makes the total.';}
+ else if(kind==='pct'){var pv=v.m==='of'?v.x:v.m==='is'?o.res[0].value:null;if(pv==null||!isFinite(pv)||pv<0||pv>100)return null;var fill=Math.round(pv);for(var q=0;q<100;q++){var cx=18+(q%10)*14,cy=16+Math.floor(q/10)*14;s.appendChild(sv('circle',{cx:cx,cy:cy,r:5,fill:q<fill?PAL[0]:'currentColor','fill-opacity':q<fill?1:.14}));}
+  T(180,70,Math.round(pv*100)/100+'%','start','big');T(180,92,'= '+Math.round(pv*100)/100+' out of every 100','start','dl');lab='A grid of 100 dots with '+Math.round(pv*100)/100+' of them filled.';}
+ else if(kind==='infl'){var a=v.a,nw=o.res[1].value;if(!(a>0)||!isFinite(nw))return null;var w2=Math.max(6,Math.min(1,nw/a)*260);T(30,36,'Today: '+F('cur',a)+' buys 100%','start','dl');B(30,42,260,28,PAL[0]);T(30,100,'In '+v.y+' years the same money buys about '+Math.round(nw/a*100)+'%','start','dl');B(30,106,w2,28,PAL[1]);lab='What the same money buys today and after inflation.';}
+ else if(kind==='slabs'){var sl=G.TAX.newSlabs,ti=o.res[4]&&o.res[4].value;if(!isFinite(ti))return null;var cw=40,mxr=.30;sl.forEach(function(q,k){var hh=q[1]===0?4:q[1]/mxr*78;B(14+k*cw,110-hh,cw-4,hh,PAL[0],3);T(14+k*cw+(cw-4)/2,110-hh-5,Math.round(q[1]*100)+'%','middle','dt');T(14+k*cw+(cw-4)/2,126,(isFinite(q[0])?'₹'+q[0]/1e5+'L':'above'),'middle','dl');});
+  var k2=0;while(k2<sl.length-1&&ti>sl[k2][0])k2++;var lo=k2?sl[k2-1][0]:0,hi=isFinite(sl[k2][0])?sl[k2][0]:lo+400000,mxk=14+k2*cw+Math.max(0,Math.min(1,(ti-lo)/(hi-lo)))*(cw-4);s.appendChild(sv('path',{d:'M'+mxk+' 18l-6-10h12z',fill:PAL[1]}));T(Math.max(60,Math.min(260,mxk)),8,'Your taxable income','middle','dl');lab='Each slice of income is taxed at its own rate (new regime). Your taxable income is marked.';}
+ else return null;
+ s.setAttribute('aria-label',lab);s.appendChild(sv('title',null,[]));s.lastChild.textContent=lab;return s;}
+
 // ---------- shell
+function offlineState(el){if(!('serviceWorker' in navigator)||!window.caches){el.hidden=true;return;}caches.keys().then(function(k){var ok=k.some(function(x){return x.indexOf('ganaka-')===0;});el.textContent=ok?'✓ '+t('offReady'):t('offPrep');el.className='offl'+(ok?' ok':'');}).catch(function(){el.hidden=true;});}
 function themeTo(next,ev){function apply(){set.theme=next;save();applyTheme();}
  if(!document.startViewTransition||reduced()||!ev||!ev.clientX&&!ev.clientY&&ev.detail===0){apply();return;}
  var x=ev.clientX,y=ev.clientY,r=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y));document.documentElement.classList.add('vt-theme');
@@ -1458,7 +1906,7 @@ function buildChrome(){var hd=$('#hdr');hd.textContent='';
   document.addEventListener('click',function(e){var p=$('#setp');if(p&&!p.hidden&&!p.parentNode.contains(e.target)){p.hidden=true;var b=$('.ibtn[aria-controls=setp]');if(b)b.setAttribute('aria-expanded','false');}});}
  hd.appendChild(bar);mountSearch(hq,'qs');
  var sk=$('.skip');if(sk)sk.textContent=t('skip');
- var ft=$('#ftr');ft.textContent='';ft.appendChild(h('div',{class:'wrap'},[h('span',null,[t('part')+' · ',h('a',{href:ORIGIN+(set.lang==='en'?'/':'/'+set.lang+'/'),text:'eknathalabs.com'})]),h('span',{class:'a11y'},[t('a11y')+' ',h('a',{href:'https://github.com/eknatha/Ganaka/issues',text:t('report')})]),set.lang==='en'?null:h('span',{text:t('englishNote')})]));}
+ var ft=$('#ftr');ft.textContent='';ft.appendChild(h('div',{class:'wrap'},[h('span',null,[t('part')+' · ',h('a',{href:ORIGIN+(set.lang==='en'?'/':'/'+set.lang+'/'),text:'eknathalabs.com'})]),h('span',{class:'priv-f',text:t('privFoot')}),h('span',{class:'a11y'},[t('a11y')+' ',h('a',{href:'https://github.com/eknatha/Ganaka/issues',text:t('report')})]),set.lang==='en'?null:h('span',{text:t('englishNote')})]));}
 function rerun(){if(cur_c)showCalc(cur_c);else showHome();}
 function route(){var id=pathId(),c=G.byId[id];var home=!c;var hq=$('#hq');if(hq)hq.style.display=home?'none':'';if(c)showCalc(c);else showHome();if(home&&location.hash){var cid=location.hash.slice(1);if(G.CATS.some(function(x){return x.id===cid;})){store.set('ga-cat',cid);showHome();}}}
 function init(){app=$('#app');applyTheme();applyLang();applyMotion();
@@ -1467,7 +1915,7 @@ function init(){app=$('#app');applyTheme();applyLang();applyMotion();
  document.body.appendChild(h('div',{id:'sr',class:'sr',role:'status','aria-live':'polite'}));
  buildChrome();
  document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[data-nav]');if(!a||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();var u=a.getAttribute('href');go(u,a);});
- window.addEventListener('popstate',route);
+ window.addEventListener('popstate',function(){var de=document.documentElement;if(document.startViewTransition&&!reduced()){try{de.setAttribute('data-vtd','back');var vt=document.startViewTransition(route);vt.finished.then(function(){de.removeAttribute('data-vtd');},function(){de.removeAttribute('data-vtd');});return;}catch(e){de.removeAttribute('data-vtd');}}route();});
  document.addEventListener('keydown',function(e){var tg=e.target,typing=tg&&/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName);if((e.key==='/'&&!typing)||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();var i=$('#hq').style.display==='none'?$('#qh'):$('#qs');if(i)i.focus();}});
  route();
  if('serviceWorker' in navigator&&location.protocol==='https:'||location.hostname==='localhost'){try{navigator.serviceWorker.register('/sw.js');}catch(e){}}}
