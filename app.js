@@ -192,8 +192,10 @@ G.TAX={fy:'FY 2026-27 (AY 2027-28)',
  newStd:75000,oldStd:50000,newRebateLimit:1200000,newRebate:60000,oldRebateLimit:500000,oldRebate:12500,cess:.04,
  surNew:[[5000000,0],[10000000,.10],[20000000,.15],[Infinity,.25]],
  surOld:[[5000000,0],[10000000,.10],[20000000,.15],[50000000,.25],[Infinity,.37]]};
+function wf(x,gross){var st=[];x.slices.forEach(function(sl){st.push({label:Math.round(sl.rate*100)+'% slab',value:sl.tax,kind:'add'});});if(x.rebate>0)st.push({label:'Rebate 87A',value:x.rebate,kind:'sub'});if(x.sur>0)st.push({label:'Surcharge',value:x.sur,kind:'add'});if(x.cess>0)st.push({label:'Cess',value:x.cess,kind:'add'});st.push({label:'Total tax',value:x.total,kind:'end'});return st;}
 function slabTax(inc,slabs){var t=0,prev=0;for(var i=0;i<slabs.length;i++){var up=slabs[i][0],r=slabs[i][1];if(inc>prev){t+=(Math.min(inc,up)-prev)*r;}prev=up;if(inc<=up)break;}return t;}
 function sur(tax,inc,tbl){var r=0;for(var i=0;i<tbl.length;i++){if(inc<=tbl[i][0]){r=tbl[i][1];break;}}return tax*r;}
+function slices(inc,slabs){var out=[],prev=0;for(var i=0;i<slabs.length;i++){var up=slabs[i][0],r=slabs[i][1];if(inc>prev&&r>0)out.push({rate:r,amount:Math.min(inc,up)-prev,tax:(Math.min(inc,up)-prev)*r});prev=up;if(inc<=up)break;}return out;}
 G.indiaTax=function(gross,regime,o){o=o||{};var T=G.TAX,ti,tax,rebate=0;
  if(regime==='new'){ti=Math.max(0,gross-T.newStd-(o.other||0));tax=slabTax(ti,T.newSlabs);
   if(ti<=T.newRebateLimit){rebate=Math.min(tax,T.newRebate);}
@@ -201,7 +203,7 @@ G.indiaTax=function(gross,regime,o){o=o||{};var T=G.TAX,ti,tax,rebate=0;
   tax-=rebate;var s=sur(tax,ti,T.surNew);}
  else{ti=Math.max(0,gross-T.oldStd-(o.ded||0));var sl=o.age>=80?T.oldSlabsSuper:o.age>=60?T.oldSlabsSenior:T.oldSlabs;tax=slabTax(ti,sl);
   if(ti<=T.oldRebateLimit){rebate=Math.min(tax,T.oldRebate);tax-=rebate;}var s=sur(tax,ti,T.surOld);}
- var cess=(tax+s)*T.cess;return{taxable:ti,slab:tax+rebate,rebate:rebate,tax:tax,sur:s,cess:cess,total:tax+s+cess};};
+ var cess=(tax+s)*T.cess;return{slices:slices(ti,regime==='new'?T.newSlabs:(o.age>=80?T.oldSlabsSuper:o.age>=60?T.oldSlabsSenior:T.oldSlabs)),taxable:ti,slab:tax+rebate,rebate:rebate,tax:tax,sur:s,cess:cess,total:tax+s+cess};};
 
 def({id:'emi',cat:'fin',name:'EMI Calculator',desc:'Monthly instalment, total interest and payoff schedule for any loan.',keywords:'loan home car personal installment',
  fields:[N('P','Loan amount',2500000),N('rate','Interest rate (% per year)',9,{step:.05}),N('n','Tenure',20),S('u','Tenure unit',[['y','Years'],['m','Months']])],
@@ -306,6 +308,7 @@ def({id:'income-tax-india',cat:'fin',name:'Income Tax Calculator (India)',desc:'
  calc:function(v){pos(v,['gross','ded','other']);var n=G.indiaTax(v.gross,'new',{other:v.other}),o=G.indiaTax(v.gross,'old',{ded:v.ded,age:+v.age}),b=n.total<=o.total?'New regime':'Old regime';
   return{res:[R('Better option',b,'text',{hero:1}),R('You save',Math.abs(n.total-o.total),'cur'),R('New regime tax',n.total,'cur'),R('Old regime tax',o.total,'cur'),R('New regime taxable income',n.taxable,'cur'),R('Old regime taxable income',o.taxable,'cur'),R('New regime monthly tax',n.total/12,'cur')],
    table:{title:'Breakdown',cols:['','New regime','Old regime'],kinds:['text','cur','cur'],rows:[['Taxable income',n.taxable,o.taxable],['Tax on slabs',n.slab,o.slab],['Rebate u/s 87A',-n.rebate,-o.rebate],['Surcharge',n.sur,o.sur],['Cess (4%)',n.cess,o.cess],['Total tax',n.total,o.total]]},
+   waterfall:{unit:'cur',tabs:[['New regime',wf(n,v.gross)],['Old regime',wf(o,v.gross)]],first:n.total<=o.total?0:1},
    note:'Rates are configured for '+G.TAX.fy+' and can change. Verify with the Income Tax Department before filing. Salaried individuals only; capital gains and special rates are not included.'};}});
 
 def({id:'roi',cat:'fin',name:'ROI Calculator',desc:'Return on investment as an amount, percentage and yearly rate.',keywords:'return investment gain',
@@ -351,6 +354,138 @@ def({id:'rent-vs-buy',cat:'fin',name:'Rent vs Buy Calculator',desc:'Compare the 
   for(var k=1;k<=M;k++){var emi=k<=v.yrs*12?e:0,rent=v.rent*Math.pow(1+v.rentUp/100,Math.floor((k-1)/12));if(k<=v.yrs*12){var i=bal*r;bal=Math.max(0,bal-(e-i));}rp+=rent;pb=pb*(1+im)+Math.max(0,rent-emi);pr=pr*(1+im)+Math.max(0,emi-rent);}
   var value=v.price*Math.pow(1+v.app/100,v.hold),wb=value-bal+pb;return{res:[R(wb>=pr?'Buying comes out ahead by':'Renting comes out ahead by',Math.abs(wb-pr),'cur',{hero:1}),R('Wealth if you buy',wb,'cur'),R('Wealth if you rent and invest',pr,'cur'),R('Home value then',value,'cur'),R('Loan still owed',bal,'cur'),R('Total rent paid',rp,'cur'),R('Monthly EMI',e,'cur')],note:'Ignores maintenance, taxes, tax benefits, stamp duty and selling costs. A planning aid, not advice.'};}});
 })(typeof window!=='undefined'?window.G:globalThis.G);
+
+;
+/* Ganaka: India-specific money tools added in the December batch.
+   Home loan affordability, capital gains tax, stamp duty and registration.
+   Rates live in G.CGT and G.STAMP so a yearly update is a data change, not a code change. */
+(function (G) {
+  'use strict';
+  var N = G.N, S = G.S, R = G.R, def = G.def, fail = G.fail;
+  function need(c, m) { if (!c) fail(m); }
+  function pos(v, ids) { ids.forEach(function (k) { need(isFinite(v[k]) && v[k] >= 0, 'Enter a valid ' + k); }); }
+
+  // ---------- Home loan affordability ----------
+  // Typical lender rules: EMIs within a share of income, tenure capped by age, and RBI loan-to-value limits.
+  G.LTV = [[3000000, .90], [7500000, .80], [Infinity, .75]];
+  G.ltvFor = function (price) { for (var i = 0; i < G.LTV.length; i++) if (price <= G.LTV[i][0]) return G.LTV[i][1]; return .75; };
+  def({
+    id: 'home-loan-affordability', cat: 'fin', name: 'Home Loan Affordability & Eligibility',
+    desc: 'How much home loan your salary supports, and the property price you can afford with your savings.',
+    keywords: 'house flat buy eligibility salary borrow budget foir ltv down payment',
+    fields: [N('inc', 'Your monthly take-home income', 120000), N('co', 'Co-applicant monthly income (optional)', 0), N('emi', 'Existing EMIs and card dues (monthly)', 5000),
+      N('age', 'Your age', 32), N('foir', 'Max share of income for all EMIs (%)', 50), N('rate', 'Interest rate (% per year)', 8.75, { step: .05 }),
+      N('yrs', 'Preferred tenure (years)', 25), N('sav', 'Savings for down payment and costs', 1500000), N('cost', 'Stamp duty, registration and other costs (% of price)', 7, { step: .1 })],
+    formula: 'Affordable EMI = income × FOIR − existing EMIs; loan = EMI × (1 − (1+r)^−n) ÷ r. Price = largest value where (price − loan) + costs ≤ savings, with loan ≤ LTV × price.',
+    calc: function (v) {
+      pos(v, ['inc', 'co', 'emi', 'age', 'foir', 'rate', 'yrs', 'sav', 'cost']);
+      need(v.foir > 0 && v.foir <= 100, 'Max share of income must be between 1 and 100');
+      need(v.age >= 18 && v.age < 70, 'Age must be between 18 and 69'); need(v.yrs > 0, 'Tenure must be above zero');
+      var inc = v.inc + v.co, tenure = Math.min(v.yrs, 30, 70 - v.age), emiCap = Math.max(0, inc * v.foir / 100 - v.emi), n = tenure * 12;
+      var L = emiCap > 0 ? G.pv(emiCap, v.rate / 1200, n) : 0, c = v.cost / 100;
+      function f(P) { return P - Math.min(L, G.ltvFor(P) * P) + c * P; }
+      var lo = 0, hi = (L + v.sav) * 2 + 1;
+      for (var i = 0; i < 80; i++) { var mid = (lo + hi) / 2; if (f(mid) <= v.sav) lo = mid; else hi = mid; }
+      var P = lo, loan = Math.min(L, G.ltvFor(P) * P), down = P - loan, costs = c * P, e = loan > 0 ? G.pmt(loan, v.rate / 1200, n) : 0;
+      var bound = loan >= G.ltvFor(P) * P - 1 ? 'savings (loan-to-value limit)' : (L <= loan + 1 ? 'income' : 'savings');
+      var verdict = P <= 0 ? 'Not enough room yet' : (e / inc > .45 ? 'Stretching it' : (e / inc > .35 ? 'Comfortable' : 'Very comfortable'));
+      return {
+        res: [R('Home price you can afford', P, 'cur', { hero: 1 }), R('Loan you can get', loan, 'cur'), R('Monthly EMI', e, 'cur'), R('Down payment needed', down, 'cur'), R('Costs (duty, registration)', costs, 'cur'),
+          R('Income-based loan limit', L, 'cur'), R('EMI as share of income', inc > 0 ? e / inc * 100 : 0, 'pct'), R('Affordability check', verdict, 'text')],
+        chart: P > 0 ? { type: 'donut', kind: 'cur', centerLabel: 'Total to pay upfront and borrow', data: [['Loan', loan], ['Down payment', down], ['Costs', costs]] } : null,
+        table: { title: 'How the limit was worked out', cols: ['Step', 'Value'], kinds: ['text', 'text'], rows: [
+          ['Household income (monthly)', Math.round(inc).toLocaleString('en-IN')], ['Share of income allowed for EMIs', v.foir + '%'], ['Tenure used (age cap 70, max 30)', tenure + ' years'],
+          ['Loan-to-value limit at this price', Math.round(G.ltvFor(P) * 100) + '%'], ['What limits you', bound]] },
+        note: 'Lenders also check credit score, job stability, age and property papers. Loan-to-value limits follow RBI norms for home loans: 90% up to ₹30 lakh, 80% up to ₹75 lakh, 75% above.'
+      };
+    }
+  });
+
+  // ---------- Capital gains tax ----------
+  G.CGT = {
+    fy: 'FY 2026-27', cut: '23 July 2024', stEq: .20, ltEq: .125, exempt: 125000, ltOther: .125, ltIdx: .20, cess: .04,
+    cii: { '2001-02': 100, '2002-03': 105, '2003-04': 109, '2004-05': 113, '2005-06': 117, '2006-07': 122, '2007-08': 129, '2008-09': 137, '2009-10': 148, '2010-11': 167, '2011-12': 184, '2012-13': 200, '2013-14': 220, '2014-15': 240, '2015-16': 254, '2016-17': 264, '2017-18': 272, '2018-19': 280, '2019-20': 289, '2020-21': 301, '2021-22': 317, '2022-23': 331, '2023-24': 348, '2024-25': 363 },
+    ciiSale: 376
+  };
+  var FYS = Object.keys(G.CGT.cii).map(function (k) { return [k, 'FY ' + k]; });
+  def({
+    id: 'capital-gains-india', cat: 'fin', name: 'Capital Gains Tax Calculator (India)',
+    desc: 'Tax on profit from shares, mutual funds, property, gold and debt funds, short or long term.',
+    keywords: 'ltcg stcg equity property gold mutual fund indexation 12.5% 20% tax on sale',
+    fields: [S('asset', 'What did you sell?', [['eq', 'Listed shares, equity mutual fund or ETF'], ['prop', 'Land or building'], ['gold', 'Gold, silver, unlisted shares or other assets'], ['debt', 'Debt mutual fund bought after 1 Apr 2023']], 'eq'),
+      N('buy', 'Purchase price', 500000), N('sell', 'Sale price', 900000), N('cost', 'Brokerage, transfer expenses and improvements', 0), N('mo', 'Months you held it', 18),
+      S('slab', 'Your income tax slab rate (for short-term gains and debt funds)', [[0, '0%'], [5, '5%'], [10, '10%'], [15, '15%'], [20, '20%'], [25, '25%'], [30, '30%']], 30, { when: function (v) { return v.asset !== 'eq'; } }),
+      S('pre', 'Bought before 23 July 2024?', [['n', 'No'], ['y', 'Yes: compare with indexation']], 'n', { when: function (v) { return v.asset === 'prop'; } }),
+      S('fy', 'Financial year of purchase', FYS, '2015-16', { when: function (v) { return v.asset === 'prop' && v.pre === 'y'; } }),
+      N('cii', 'Cost Inflation Index of the year of sale', G.CGT.ciiSale, { when: function (v) { return v.asset === 'prop' && v.pre === 'y'; } })],
+    formula: 'Gain = sale − (purchase + costs). Equity: 20% short-term, 12.5% long-term above ₹1.25 lakh. Property and other assets: 12.5% long-term, slab rate short-term. Plus 4% cess.',
+    calc: function (v) {
+      pos(v, ['buy', 'sell', 'cost', 'mo', 'slab', 'cii']); G.cap(v, ['mo'], 1200, 'Holding period');
+      var T = G.CGT, gain = v.sell - v.buy - v.cost, lt, term, rate, base, tax = 0, idxNote = '', rows = [], method;
+      lt = v.asset === 'eq' ? v.mo > 12 : (v.asset === 'debt' ? false : v.mo > 24);
+      term = lt ? 'Long-term' : 'Short-term';
+      if (gain <= 0) {
+        return { res: [R('Capital gains tax', 0, 'cur', { hero: 1 }), R('Gain or loss', gain, 'cur'), R('Type of gain', term, 'text')], note: 'There is no tax on a loss. A capital loss can usually be set off against other gains and carried forward for 8 years if you file on time.' };
+      }
+      if (v.asset === 'eq') {
+        if (lt) { base = Math.max(0, gain - T.exempt); rate = T.ltEq; tax = base * rate; method = '12.5% on the gain above ₹1.25 lakh'; rows.push(['Exempt amount', Math.min(gain, T.exempt)]); }
+        else { base = gain; rate = T.stEq; tax = base * rate; method = '20% flat'; }
+      } else if (v.asset === 'debt') { base = gain; rate = v.slab / 100; tax = base * rate; method = 'Your slab rate'; }
+      else if (lt) {
+        base = gain; rate = T.ltOther; tax = base * rate; method = '12.5% without indexation';
+        if (v.asset === 'prop' && v.pre === 'y') {
+          var cb = T.cii[v.fy]; need(cb > 0 && v.cii > 0, 'Enter a valid index value');
+          var idxCost = v.buy * v.cii / cb, g2 = v.sell - idxCost - v.cost, t2 = Math.max(0, g2) * T.ltIdx;
+          rows.push(['Indexed cost (cost × ' + v.cii + ' ÷ ' + cb + ')', idxCost], ['Gain with indexation', g2], ['Tax at 20% with indexation', t2], ['Tax at 12.5% without indexation', tax]);
+          if (t2 < tax) { tax = t2; base = Math.max(0, g2); rate = T.ltIdx; method = '20% with indexation (cheaper for you)'; } else { method = '12.5% without indexation (cheaper for you)'; }
+        }
+      } else { base = gain; rate = v.slab / 100; tax = base * rate; method = 'Your slab rate'; }
+      var cess = tax * T.cess, total = tax + cess;
+      return {
+        res: [R('Capital gains tax', total, 'cur', { hero: 1 }), R('Gain', gain, 'cur'), R('Type of gain', term, 'text'), R('Taxable gain', base, 'cur'), R('Tax before cess', tax, 'cur'), R('Cess (4%)', cess, 'cur'),
+          R('Profit after tax', gain - total, 'cur'), R('Tax as share of gain', total / gain * 100, 'pct')],
+        chart: { type: 'donut', kind: 'cur', centerLabel: 'Gain', data: [['You keep', gain - total], ['Tax', total]] },
+        table: { title: 'How the tax was worked out', cols: ['Step', 'Amount'], kinds: ['text', 'cur'], rows: [['Sale price', v.sell], ['Purchase price', -v.buy], ['Costs', -v.cost], ['Gain', gain]].concat(rows).concat([['Taxable gain', base], ['Tax before cess', tax], ['Cess (4%)', cess], ['Total tax', total]]) },
+        note: 'Rates for ' + T.fy + ': ' + method + '. Surcharge (capped at 15% on these gains), set-off of losses, Section 54 and 54F reinvestment exemptions and the ₹1.25 lakh limit being shared across all your equity gains in the year are not included. Verify before filing.'
+      };
+    }
+  });
+
+  // ---------- Stamp duty and registration ----------
+  // [label, stamp % men, stamp % women, registration %, registration cap (rupees, 0 = none), flat rebate for women (rupees)]
+  G.STAMP = {
+    asof: 'Indicative rates from public sources, 2026',
+    rows: {
+      mh_metro: ['Maharashtra: Mumbai, Pune, Nagpur (incl. 1% metro cess)', 6, 5, 1, 30000, 0], mh: ['Maharashtra: elsewhere', 5, 4, 1, 30000, 0],
+      dl: ['Delhi', 6, 4, 1, 0, 0], ka: ['Karnataka', 5, 5, 1, 0, 0], tn: ['Tamil Nadu', 7, 7, 2, 0, 0], ts: ['Telangana (stamp + transfer duty)', 5.5, 5.5, .5, 0, 0],
+      ap: ['Andhra Pradesh (stamp + transfer duty)', 6.5, 6.5, .5, 0, 0], up: ['Uttar Pradesh', 7, 7, 1, 0, 10000], gj: ['Gujarat', 4.9, 4.9, 1, 0, 0], rj: ['Rajasthan', 5, 4, 1, 0, 0],
+      wb: ['West Bengal', 7, 7, 1, 0, 0], hr: ['Haryana', 7, 5, 1, 0, 0], pb: ['Punjab', 6, 3, 1, 0, 0], kl: ['Kerala', 8, 8, 2, 0, 0]
+    }
+  };
+  var SK = Object.keys(G.STAMP.rows);
+  def({
+    id: 'stamp-duty-india', cat: 'fin', name: 'Stamp Duty & Registration Calculator (India)',
+    desc: 'Stamp duty and registration charges on a home purchase, with women buyer concessions, by state.',
+    keywords: 'property registration charges state wise maharashtra delhi karnataka tamil nadu women concession',
+    fields: [S('st', 'State', SK.map(function (k) { return [k, G.STAMP.rows[k][0]]; }).concat([['custom', 'Other state: enter the rates']]), 'ka'),
+      N('price', 'Property price (or ready-reckoner value if higher)', 7500000),
+      S('who', 'Registered in the name of', [['m', 'Male buyer, or joint with a man'], ['f', 'Woman, sole owner']], 'm'),
+      N('cs', 'Stamp duty (%)', 6, { step: .1, when: function (v) { return v.st === 'custom'; } }), N('cr', 'Registration charge (%)', 1, { step: .1, when: function (v) { return v.st === 'custom'; } })],
+    formula: 'Stamp duty = price × stamp rate; registration = price × registration rate (up to the state cap, if any). Total = stamp duty + registration.',
+    calc: function (v) {
+      pos(v, ['price', 'cs', 'cr']); need(v.price > 0, 'Price must be above zero');
+      function one(k, who) { var r = G.STAMP.rows[k], sp = who === 'f' ? r[2] : r[1], sd = v.price * sp / 100 - (who === 'f' ? r[5] : 0), rg = v.price * r[3] / 100; if (r[4]) rg = Math.min(rg, r[4]); return { sd: Math.max(0, sd), rg: rg, sp: sp }; }
+      var sd, rg, sp, rp;
+      if (v.st === 'custom') { sp = v.cs; rp = v.cr; sd = v.price * sp / 100; rg = v.price * rp / 100; } else { var o = one(v.st, v.who); sd = o.sd; rg = o.rg; sp = o.sp; rp = v.price ? rg / v.price * 100 : 0; }
+      var tot = sd + rg, rows = SK.map(function (k) { var m = one(k, 'm'), w = one(k, 'f'); return [G.STAMP.rows[k][0], m.sd + m.rg, w.sd + w.rg]; }).sort(function (a, b) { return a[1] - b[1]; });
+      var res = [R('Stamp duty + registration', tot, 'cur', { hero: 1 }), R('Stamp duty', sd, 'cur'), R('Registration charge', rg, 'cur'), R('Share of property price', tot / v.price * 100, 'pct'), R('Total cost to buy', v.price + tot, 'cur')];
+      if (v.st !== 'custom') { var m2 = one(v.st, 'm'), w2 = one(v.st, 'f'), sv = (m2.sd + m2.rg) - (w2.sd + w2.rg); if (sv > 0) res.push(R('A woman owner saves', sv, 'cur')); }
+      return { res: res, chart: { type: 'donut', kind: 'cur', centerLabel: 'Total cost to buy', data: [['Property price', v.price], ['Stamp duty', sd], ['Registration', rg]] },
+        table: { title: 'The same price in other states (men / women)', cols: ['State', 'Men', 'Women'], kinds: ['text', 'cur', 'cur'], rows: rows },
+        note: G.STAMP.asof + '. States change rates, add local cess and give concessions for affordable homes, first-time buyers or specific cities. Confirm with your state stamps and registration (IGR) portal before you pay.' };
+    }
+  });
+})(typeof window !== 'undefined' ? window.G : globalThis.G);
 
 ;
 (function(G){'use strict';
@@ -1175,6 +1310,7 @@ def({id:'backup-size',cat:'tech',name:'Backup Storage Calculator',desc:'Storage 
   }
   function pctMin(idx, k) { return function (o0) { return Math.abs(o0.res[idx].value) * (k || 0.005); }; }
   function C0(F) { return function (x) { return F('cur', x); }; }
+  G._nud = { nud: nud, pctMin: pctMin };
 
   G.NUDGE = {
     'emi': function (v, A, F) {
@@ -1309,6 +1445,88 @@ def({id:'backup-size',cat:'tech',name:'Backup Storage Calculator',desc:'Storage 
 })(typeof window !== 'undefined' ? window.G : globalThis.G);
 
 ;
+/* Ganaka: content and registrations for the December calculators, the formula drawer data
+   (G.FORMULA) and the registrations app.js merges into its lookup tables (G.MORE). */
+(function (G) {
+  'use strict';
+  var NU = G._nud;
+  G.MORE = {
+    money: { 'home-loan-affordability': ['inc', 'co', 'emi', 'sav'], 'capital-gains-india': ['buy', 'sell', 'cost'], 'stamp-duty-india': ['price'] },
+    indiaOnly: { 'home-loan-affordability': 1, 'capital-gains-india': 1, 'stamp-duty-india': 1 },
+    sl: { 'home-loan-affordability': { inc: [1e4, 1e6, 5e3], co: [0, 1e6, 5e3], emi: [0, 5e5, 1e3], age: [21, 65, 1], foir: [20, 70, 1], rate: [6, 14, .05], yrs: [5, 30, 1], sav: [0, 2e7, 1e5], cost: [0, 12, .1] },
+      'capital-gains-india': { buy: [1e4, 5e7, 1e4], sell: [1e4, 5e7, 1e4], cost: [0, 5e6, 1e3], mo: [1, 240, 1] }, 'stamp-duty-india': { price: [5e5, 5e7, 1e5] } },
+    icon: { 'home-loan-affordability': 'M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5', 'capital-gains-india': 'M3 17l6-6 4 4 8-8M15 7h6v6', 'stamp-duty-india': 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6' },
+    caution: { 'home-loan-affordability': 'loans', 'capital-gains-india': 'tax', 'stamp-duty-india': 'tax' }
+  };
+  G.INFO['home-loan-affordability'] = {
+    mean: 'This shows the home loan your income can support and the property price you can afford once your savings, loan-to-value limits and buying costs are counted.',
+    assume: 'Lenders cap EMIs at a share of income (often 40 to 60 percent), limit tenure by age and follow RBI loan-to-value rules. Your offer also depends on credit score and job stability.',
+    say: function (v, o, F) { var p = o.res[0].value; return p > 0 ? 'On these numbers you could buy a home up to about ' + F('cur', p) + ', borrowing ' + F('cur', o.res[1].value) + ' with an EMI of ' + F('cur', o.res[2].value) + ' a month.' : 'Your savings do not yet cover the down payment and costs, so there is no price you can afford yet.'; }
+  };
+  G.INFO['capital-gains-india'] = {
+    mean: 'This works out the tax on the profit when you sell shares, funds, property, gold or other assets, based on how long you held them.',
+    assume: function () { return 'Rates for ' + G.CGT.fy + ' under current law: equity 20% short-term and 12.5% long-term above ₹1.25 lakh; property and other assets 12.5% long-term; slab rate for short-term gains. Surcharge and reinvestment exemptions are not included.'; },
+    say: function (v, o, F) { var t = o.res[0].value; return t > 0 ? 'On a gain of ' + F('cur', o.res[1].value) + ', you would owe about ' + F('cur', t) + ' in tax, so you keep ' + F('cur', o.res[6].value) + '.' : 'There is no tax to pay on this sale.'; }
+  };
+  G.INFO['stamp-duty-india'] = {
+    mean: 'Stamp duty and registration are one-time charges to the state when you buy a property. This shows what they come to for the state and price you choose.',
+    assume: 'Indicative rates from public sources for residential property. States add local cess, cap fees and change rates, so confirm with the official portal before paying.',
+    say: function (v, o, F) { return 'Stamp duty and registration come to about ' + F('cur', o.res[0].value) + ', which is ' + F('pct', o.res[3].value) + ' of the price. Your total cost to buy is ' + F('cur', o.res[4].value) + '.'; }
+  };
+  Object.keys(G.MORE.caution).forEach(function (k) { G.CAUTION.map[k] = G.MORE.caution[k]; });
+
+  G.NUDGE['home-loan-affordability'] = function (v, A, F) {
+    return NU.nud([], v, A, F, [
+      { over: function (v) { return { sav: Math.round(v.sav * 1.2 / 1e4) * 1e4 }; }, idx: 0, good: 'up', min: NU.pctMin(0), text: function (d) { return 'Saving 20% more for the down payment would lift your budget by about ' + F('cur', d) + '.'; } },
+      { over: function (v) { return v.rate > 6 ? { rate: Math.round((v.rate - .5) * 100) / 100 } : null; }, idx: 5, good: 'up', min: NU.pctMin(5), text: function (d) { return 'A rate half a point lower would raise your income-based loan limit by about ' + F('cur', d) + '.'; } }]);
+  };
+  G.NUDGE['capital-gains-india'] = function (v, A, F) {
+    return NU.nud([], v, A, F, [{ over: function (v) { return v.asset === 'eq' && v.mo <= 12 ? { mo: 13 } : (v.asset !== 'eq' && v.asset !== 'debt' && v.mo <= 24 ? { mo: 25 } : null); }, idx: 0, good: 'down', min: function () { return 1; }, text: function (d) { return 'Holding past the long-term cut-off would cut this tax by about ' + F('cur', d) + '.'; } }]);
+  };
+  G.NUDGE['stamp-duty-india'] = function (v, A, F) {
+    return NU.nud([], v, A, F, [{ over: function (v) { return v.who === 'm' && v.st !== 'custom' ? { who: 'f' } : null; }, idx: 0, good: 'down', min: function () { return 1; }, text: function (d) { return 'Registering in a woman owner\'s name could save about ' + F('cur', d) + ' in this state.'; } }]);
+  };
+
+  G.EXPLAIN['capital-gains-india'] = { q: 'How is capital gains tax worked out?', d: 'cgt', s: ['Your gain is the sale price minus what you paid and any costs.', 'How long you held the asset decides if the gain is short-term or long-term.', 'Long-term gains usually get a lower rate. Equity gets the first ₹1.25 lakh each year tax-free.', 'A 4% cess is added on top of the tax.'] };
+  G.EXPLAIN['home-loan-affordability'] = { q: 'How much home loan can I get?', d: 'afford', s: ['The lender decides how much of your income can go to EMIs.', 'After your existing EMIs, what is left sets the largest EMI, and so the largest loan.', 'The bank only lends part of the price. You pay the rest, plus stamp duty and registration, from savings.', 'The smaller of the two limits is your real budget.'] };
+  G.EXPLAIN['stamp-duty-india'] = { q: 'What are stamp duty and registration?', d: 'stamp', s: ['Stamp duty is a tax the state charges to record the sale on paper.', 'Registration is a smaller fee to enter the sale in the land records.', 'Both are a percentage of the price or the official ready-reckoner value, whichever is higher.', 'Many states give women buyers a lower rate.'] };
+
+  // ---------- "Show the formula": live substitution for popular calculators ----------
+  // Each entry returns steps [{t: title, f: formula, n: the same line with your numbers, r: result}]
+  function st(t, f, n, r) { return { t: t, f: f, n: n, r: r }; }
+  function c(F, x) { return F('cur', x); } function p(F, x) { return F('pct', x); } function q(F, x) { return F('plain', Math.round(x * 1e6) / 1e6); }
+  G.FORMULA = {
+    emi: function (v, o, F) { var n = v.u === 'y' ? v.n * 12 : v.n, r = v.rate / 1200, k = Math.pow(1 + r, n); return [
+      st('Monthly rate', 'r = rate ÷ 12 ÷ 100', 'r = ' + v.rate + ' ÷ 12 ÷ 100', q(F, r)), st('Number of months', 'n = tenure in months', 'n = ' + (v.u === 'y' ? v.n + ' × 12' : v.n), q(F, n)),
+      st('Growth factor', '(1 + r)^n', '(1 + ' + q(F, r) + ')^' + n, q(F, k)), st('EMI', 'P × r × (1+r)^n ÷ ((1+r)^n − 1)', c(F, v.P) + ' × ' + q(F, r) + ' × ' + q(F, k) + ' ÷ (' + q(F, k) + ' − 1)', c(F, o.res[0].value))]; },
+    sip: function (v, o, F) { var i = v.rate / 1200, n = v.yrs * 12, k = Math.pow(1 + i, n); return [
+      st('Monthly rate', 'i = rate ÷ 12 ÷ 100', 'i = ' + v.rate + ' ÷ 12 ÷ 100', q(F, i)), st('Months invested', 'n = years × 12', 'n = ' + v.yrs + ' × 12', q(F, n)),
+      st('Future value', 'M × ((1+i)^n − 1) ÷ i × (1+i)', c(F, v.m) + ' × ((1+' + q(F, i) + ')^' + n + ' − 1) ÷ ' + q(F, i) + ' × (1+' + q(F, i) + ')', c(F, o.res[0].value))]; },
+    lumpsum: function (v, o, F) { return [st('Growth factor', '(1 + rate)^years', '(1 + ' + v.rate + '%)^' + v.yrs, q(F, Math.pow(1 + v.rate / 100, v.yrs))), st('Maturity value', 'P × (1 + rate)^years', c(F, v.P) + ' × ' + q(F, Math.pow(1 + v.rate / 100, v.yrs)), c(F, o.res[0].value))]; },
+    'compound-interest': function (v, o, F) { var m = +v.f, k = Math.pow(1 + v.rate / 100 / m, m * v.yrs); return [st('Rate per period', 'rate ÷ periods per year', v.rate + '% ÷ ' + m, p(F, v.rate / m)), st('Growth factor', '(1 + rate ÷ m)^(m × years)', '(1 + ' + v.rate + '% ÷ ' + m + ')^(' + m + ' × ' + v.yrs + ')', q(F, k)), st('Final balance', 'P × growth factor (plus deposits)', c(F, v.P) + ' × ' + q(F, k) + (v.add ? ' + deposits' : ''), c(F, o.res[0].value))]; },
+    'simple-interest': function (v, o, F) { return [st('Interest', 'P × rate × time', c(F, v.P) + ' × ' + v.rate + '% × ' + v.t, c(F, o.res[0].value)), st('Total amount', 'P + interest', c(F, v.P) + ' + ' + c(F, o.res[0].value), c(F, o.res[1].value))]; },
+    fd: function (v, o, F) { var m = +v.f, k = Math.pow(1 + v.rate / 100 / m, m * v.yrs); return [st('Growth factor', '(1 + rate ÷ m)^(m × years)', '(1 + ' + v.rate + '% ÷ ' + m + ')^(' + m + ' × ' + v.yrs + ')', q(F, k)), st('Maturity amount', 'P × growth factor', c(F, v.P) + ' × ' + q(F, k), c(F, o.res[0].value))]; },
+    cagr: function (v, o, F) { return [st('Growth multiple', 'end ÷ start', c(F, v.e) + ' ÷ ' + c(F, v.s), q(F, v.e / v.s)), st('Per-year growth', '(multiple)^(1 ÷ years) − 1', '(' + q(F, v.e / v.s) + ')^(1 ÷ ' + v.y + ') − 1', p(F, o.res[0].value))]; },
+    roi: function (v, o, F) { return [st('Gain', 'final − invested', c(F, v.fin) + ' − ' + c(F, v.inv), c(F, v.fin - v.inv)), st('ROI', 'gain ÷ invested × 100', c(F, v.fin - v.inv) + ' ÷ ' + c(F, v.inv) + ' × 100', p(F, o.res[0].value))]; },
+    inflation: function (v, o, F) { var k = Math.pow(1 + v.r / 100, v.y); return [st('Price growth', '(1 + rate)^years', '(1 + ' + v.r + '%)^' + v.y, q(F, k)), st('Future cost', 'amount × growth', c(F, v.a) + ' × ' + q(F, k), c(F, o.res[0].value)), st('Buying power', 'amount ÷ growth', c(F, v.a) + ' ÷ ' + q(F, k), c(F, o.res[1].value))]; },
+    gst: function (v, o, F) { return v.m === 'ex' ? [st('Tax', 'price × rate ÷ 100', c(F, v.a) + ' × ' + v.r + ' ÷ 100', c(F, o.res[1].value)), st('Total', 'price + tax', c(F, v.a) + ' + ' + c(F, o.res[1].value), c(F, o.res[2].value))] : [st('Price before tax', 'total ÷ (1 + rate ÷ 100)', c(F, v.a) + ' ÷ (1 + ' + v.r + ' ÷ 100)', c(F, o.res[0].value)), st('Tax', 'total − price before tax', c(F, v.a) + ' − ' + c(F, o.res[0].value), c(F, o.res[1].value))]; },
+    bmi: function (v, o, F) { var m = v.cm / 100; return [st('Height in metres', 'cm ÷ 100', v.cm + ' ÷ 100', q(F, m)), st('BMI', 'weight ÷ height²', v.kg + ' ÷ ' + q(F, m) + '²', q(F, o.res[0].value))]; },
+    discount: function (v, o, F) { return [st('After first discount', 'price × (1 − d1)', c(F, v.p) + ' × (1 − ' + v.d1 + '%)', c(F, v.p * (1 - v.d1 / 100))), st('You pay', 'then × (1 − d2)', c(F, v.p * (1 - v.d1 / 100)) + ' × (1 − ' + v.d2 + '%)', c(F, o.res[0].value))]; },
+    'loan-eligibility': function (v, o, F) { var e = Math.max(0, v.inc * v.foir / 100 - v.emi); return [st('Affordable EMI', 'income × FOIR − existing EMIs', c(F, v.inc) + ' × ' + v.foir + '% − ' + c(F, v.emi), c(F, e)), st('Loan', 'EMI × (1 − (1+r)^−n) ÷ r', c(F, e) + ' × (1 − (1+' + q(F, v.rate / 1200) + ')^−' + v.yrs * 12 + ') ÷ ' + q(F, v.rate / 1200), c(F, o.res[0].value))]; },
+    'home-loan-affordability': function (v, o, F) { var inc = v.inc + v.co, tenure = Math.min(v.yrs, 30, 70 - v.age); return [
+      st('Household income', 'you + co-applicant', c(F, v.inc) + ' + ' + c(F, v.co), c(F, inc)), st('Room for EMIs', 'income × share − existing EMIs', c(F, inc) + ' × ' + v.foir + '% − ' + c(F, v.emi), c(F, Math.max(0, inc * v.foir / 100 - v.emi))),
+      st('Tenure used', 'smaller of preferred, 30, and 70 − age', 'min(' + v.yrs + ', 30, ' + (70 - v.age) + ')', tenure + ' years'), st('Income-based loan', 'EMI × (1 − (1+r)^−n) ÷ r', 'with r = ' + q(F, v.rate / 1200) + ', n = ' + tenure * 12, c(F, o.res[5].value)),
+      st('Price from savings', '(price − loan) + costs ≤ savings', 'savings ' + c(F, v.sav) + ', costs ' + v.cost + '%', c(F, o.res[0].value))]; },
+    'capital-gains-india': function (v, o, F) { var g = v.sell - v.buy - v.cost; return [st('Gain', 'sale − purchase − costs', c(F, v.sell) + ' − ' + c(F, v.buy) + ' − ' + c(F, v.cost), c(F, g)), st('Term', 'held longer than the cut-off?', v.mo + ' months held', o.res[2] ? String(o.res[2].value) : ''), st('Taxable gain', 'gain, less the ₹1.25 lakh equity exemption if long-term', '', o.res[3] ? c(F, o.res[3].value) : c(F, 0)), st('Tax + 4% cess', 'taxable gain × rate × 1.04', '', c(F, o.res[0].value))]; },
+    'stamp-duty-india': function (v, o, F) { return [st('Stamp duty', 'price × stamp rate', c(F, v.price) + ' × rate', c(F, o.res[1].value)), st('Registration', 'price × registration rate (up to the cap)', c(F, v.price) + ' × rate', c(F, o.res[2].value)), st('Total charges', 'stamp duty + registration', c(F, o.res[1].value) + ' + ' + c(F, o.res[2].value), c(F, o.res[0].value))]; },
+    'income-tax-india': function (v, o, F) { var n = G.indiaTax(v.gross, 'new', { other: v.other }); var out = [st('Taxable income (new regime)', 'income − standard deduction − other deductions', c(F, v.gross) + ' − ' + c(F, G.TAX.newStd) + (v.other ? ' − ' + c(F, v.other) : ''), c(F, n.taxable))];
+      n.slices.forEach(function (s) { out.push(st(Math.round(s.rate * 100) + '% slab', 'slice × rate', c(F, s.amount) + ' × ' + Math.round(s.rate * 100) + '%', c(F, s.tax))); });
+      if (n.rebate > 0) out.push(st('Rebate u/s 87A', 'tax up to the rebate limit', '', '− ' + c(F, n.rebate))); if (n.sur > 0) out.push(st('Surcharge', 'tax × surcharge rate', '', c(F, n.sur)));
+      out.push(st('Cess', '4% of (tax + surcharge)', '', c(F, n.cess)), st('Total tax (new regime)', 'tax + surcharge + cess', '', c(F, n.total))); return out; }
+  };
+})(typeof window !== 'undefined' ? window.G : globalThis.G);
+
+;
 /* Interface strings only. Calculator names and field labels stay in English.
    Translations are first drafts and need native-speaker review (see README). */
 (function(G){'use strict';
@@ -1325,7 +1543,7 @@ en:{tag:'Free calculators for everyone. Works offline.',sub:'{n} calculators in 
  printNote:'For guidance only. Not professional advice.',printHdr:'Generated by Ganaka · ganaka.eknathalabs.com',better:'better',worse:'worse',metric:'Result',diff:'Difference (B − A)',diffTitle:'Scenario comparison',cmpNote:'Difference is B minus A. "Better" and "worse" are shown only where the direction is clear.',
  showAll:'Show all {n} rows',showLess:'Show fewer rows',motion:'Animations',motionAuto:'System',motionOff:'Off',a11y:'Built to be accessible: keyboard, screen reader and reduced-motion friendly.',report:'Report a problem',
  resultActions:'Result actions',shareImg:'Share image',whatsapp:'WhatsApp',csv:'Download CSV',schedCsv:'Schedule (CSV)',schedPrint:'Print schedule',imgBusy:'Making your image…',imgSaved:'Image saved',csvSaved:'CSV downloaded',generated:'Generated',asShown:'As shown',number:'Number',yearly:'Yearly summary',monthly:'Month-by-month schedule',
- rnd:'Round results',rndExact:'Exact',rndWhole:'Whole numbers',rnd100:'Nearest 100',rnd1000:'Nearest 1,000',infl:'Show in today\'s money',inflRate:'Inflation per year',perYear:'a year',inToday:'(today\'s money)',inflSay:'With inflation at {r}% a year, {nom} in {y} years has the buying power of about {real} today.',inflNote:'Charts and tables still show future (nominal) amounts. Only the figures above are adjusted for inflation.',
+ rnd:'Round results',rndExact:'Exact',rndWhole:'Whole numbers',rnd100:'Nearest 100',rnd1000:'Nearest 1,000',infl:'Show in today\'s money',inflRate:'Inflation per year',perYear:'a year',inToday:'(today\'s money)',inflSay:'With inflation at {r}% a year, {nom} in {y} years has the buying power of about {real} today.',inflNote:'Charts and tables still show future (nominal) amounts. Only the figures above are adjusted for inflation.',fShow:'Show the formula',fHide:'Hide the formula',fYour:'Your numbers',wfTitle:'How your tax builds up',wfCap:'Each red bar adds the tax from one slab, green takes off a rebate, and the gold bar is your total tax. A tick marks the cheaper regime.',cotd:'Calculator of the day',toTop:'Back to top',tkLbl:'Slider tick sound',tkOff:'Off',tkOn:'On',installTitle:'Install Ganaka',installBody:'Add it to your home screen. It opens fast and works offline.',installIos:'To install: tap Share, then Add to Home Screen.',install:'Install',later:'Not now',installed:'Ganaka is installed.',
  play:'Play',pause:'Pause',replay:'Replay',debtFree:'Debt-free! 🎉',changed:'You changed',vsBefore:'vs before',nudge:'What if…',apply:'Try it',applied:'Updated with your what-if change',jump:'Jump to result',xcard:'60-second explainer',
  priv:'Calculated on your device. Nothing you enter is sent anywhere.',privFoot:'Nothing you enter leaves your device.',offReady:'Works offline',offPrep:'Preparing offline copy',verify:'How can I check this?',verifyBody:'Turn on airplane mode and reload this page. It still works. Or open your browser\'s Network tab: nothing is sent when you calculate.'},
 hi:{tag:'सबके लिए मुफ़्त कैलकुलेटर। ऑफ़लाइन भी चलते हैं।',sub:'{c} श्रेणियों में {n} कैलकुलेटर। न साइन-अप, न विज्ञापन। आप जो लिखते हैं वह आपके डिवाइस से बाहर नहीं जाता।',ph:'कैलकुलेटर खोजें, जैसे EMI, BMI, SIP…',all:'सभी',favs:'सहेजे गए',recent:'हाल में उपयोग किए',popular:'लोकप्रिय',none:'कोई कैलकुलेटर नहीं मिला। दूसरा शब्द आज़माएँ।',open:'कैलकुलेटर खोलें →',copyLink:'लिंक कॉपी करें',copied:'लिंक कॉपी हो गया',copyRes:'नतीजा कॉपी करें',copiedRes:'नतीजा कॉपी हो गया',print:'प्रिंट',fav:'सहेजें',unfav:'सहेजा गया',settings:'सेटिंग्स',language:'भाषा',currency:'मुद्रा चिह्न',numfmt:'संख्या का प्रारूप',indian:'भारतीय (12,34,567)',intl:'अंतरराष्ट्रीय (1,234,567)',theme:'थीम',light:'हल्की',dark:'गहरी',new:'नई',formula:'यह कैसे निकाला जाता है',related:'संबंधित कैलकुलेटर',home:'सभी कैलकुलेटर',result:'नतीजा',inputs:'इनपुट',englishNote:'कैलकुलेटर के नाम और लेबल अंग्रेज़ी में हैं।',offline:'एक बार खुलने के बाद ऑफ़लाइन चलता है।',part:'EknathaLabs का हिस्सा',addRow:'पंक्ति जोड़ें',reset:'रीसेट',invalid:'"{f}" के लिए सही संख्या लिखें।',nocur:'कोई नहीं',skip:'सामग्री पर जाएँ',inWords:'शब्दों में',cat_fin:'वित्त',cat_biz:'कर और व्यापार',cat_health:'स्वास्थ्य और फ़िटनेस',cat_edu:'शिक्षा',cat_math:'गणित',cat_date:'तारीख़ और समय',cat_conv:'परिवर्तक',cat_travel:'यात्रा',cat_tech:'टेक और DevOps'},
@@ -1434,16 +1652,17 @@ function icon(d,size){var s=sv('svg',{viewBox:'0 0 24 24',width:size||22,height:
 var IC={fin:'M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18',biz:'M3 8h18v11H3zM9 8V6.5A1.5 1.5 0 0110.5 5h3A1.5 1.5 0 0115 6.5V8M3 13h18',health:'M12 20.5S4 15.8 4 10a4.2 4.2 0 018-1.8A4.2 4.2 0 0120 10c0 5.8-8 10.5-8 10.5z',edu:'M2 9l10-5 10 5-10 5zM6 11.5V16c0 1.6 2.7 3 6 3s6-1.4 6-3v-4.5',math:'M4 7h6M7 4v6M14 7h6M4 18h6M14.5 15.5l5 5M19.5 15.5l-5 5',date:'M4 6h16v14H4zM4 10.5h16M8 3.5v4M16 3.5v4',conv:'M4 8h13l-3-3M20 16H7l3 3',travel:'M12 21s-6.5-5.5-6.5-10.5a6.5 6.5 0 0113 0C18.5 15.5 12 21 12 21zM12 8.2a2.3 2.3 0 100 4.6 2.3 2.3 0 000-4.6z',tech:'M3.5 5h17v14h-17zM7.5 10l3 2-3 2M12.5 14.5h4'};
 var trend='M3 17l6-6 4 4 8-8M15 7h6v6',home='M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5',pct='M7.5 5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM16.5 14a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM18 5L6 19',receipt='M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',person='M12 4.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6.5 20v-2.5a5.5 5.5 0 0111 0V20',pulse='M3 12h4l2.5-6 4 12 2.5-6H21',clock='M12 3.5a8.5 8.5 0 100 17 8.5 8.5 0 000-17zM12 7.5V12l3 2',pump='M6 20V5a1 1 0 011-1h6a1 1 0 011 1v15M4 20h12M7 8h6M14 9h2.5a1.5 1.5 0 011.5 1.5V16a1.5 1.5 0 003 0V9l-3-3',coin='M12 4a8 8 0 100 16 8 8 0 000-16zM9.5 10.5a2.5 2.5 0 012.5-2h.5a2 2 0 010 4h-1a2 2 0 000 4h.5a2.5 2.5 0 002.5-2',target='M12 3a9 9 0 100 18 9 9 0 000-18zM12 7a5 5 0 100 10 5 5 0 000-10zM12 11a1 1 0 100 2 1 1 0 000-2z',calc='M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01',lock='M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z',net='M12 4.5a2 2 0 100 4 2 2 0 000-4zM5 15.5a2 2 0 100 4 2 2 0 000-4zM19 15.5a2 2 0 100 4 2 2 0 000-4zM12 8.5v3.5M12 12L6 15.5M12 12l6 3.5',drop='M12 3.5s6 6.2 6 10.5a6 6 0 01-12 0c0-4.300 6-10.500 6-10.500z',sun='M12 8a4 4 0 100 8 4 4 0 000-8zM12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.2 5.2l1.8 1.8M17 17l1.8 1.8M18.8 5.2L17 7M7 17l-1.8 1.8',wallet='M4 7h15a1 1 0 011 1v10a1 1 0 01-1 1H5a1 1 0 01-1-1zM4 7l12-3v3M16 13h.01',dice='M4 4h16v16H4zM8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01',ichart='M4 20V4M4 20h16M7 15l4-5 3 3 5-7';
 var ICC={emi:IC.fin,'loan-prepay':home,mortgage:home,'rent-vs-buy':home,'loan-eligibility':home,sip:trend,'step-up-sip':trend,lumpsum:coin,'compound-interest':trend,cagr:trend,roi:trend,'sip-goal':target,fire:target,retirement:target,gst:pct,percentage:pct,discount:pct,'income-tax-india':receipt,hra:receipt,gratuity:receipt,salary:wallet,bmi:person,bmr:person,tdee:person,'ideal-weight':person,'body-fat':person,whr:person,'waist-height':person,water:drop,'heat-index':sun,'hr-zones':pulse,'uptime-sla':pulse,'error-budget':pulse,'composite-sla':pulse,'password-entropy':lock,cidr:net,'subnet-split':net,cron:clock,countdown:clock,'time-duration':clock,age:clock,'date-difference':clock,scientific:calc,calculator:calc,'unit-converter':IC.conv,'fuel-cost':pump,mileage:pump,'fuel-vs-ev':pump,random:dice,graph:ichart,statistics:ichart};
-function badge(c){var cat=G.CATS.filter(function(x){return x.id===c.cat;})[0];return h('span',{class:'ab','aria-hidden':'true',style:'--c1:'+cat.color},[icon(ICC[c.id]||IC[c.cat],22)]);}
+(function(){var M=G.MORE||{};Object.keys(M.money||{}).forEach(function(k){MONEY[k]=M.money[k];});Object.keys(M.indiaOnly||{}).forEach(function(k){INDIA_ONLY[k]=1;});Object.keys(M.sl||{}).forEach(function(k){SL[k]=M.sl[k];});Object.keys(M.icon||{}).forEach(function(k){ICC[k]=M.icon[k];});})();
+function badge(c){var cat=G.CATS.filter(function(x){return x.id===c.cat;})[0];return h('span',{class:'ab','aria-hidden':'true','data-cat':c.cat,style:'--c1:'+cat.color},[icon(ICC[c.id]||IC[c.cat],22)]);}
 function catName(id){return t('cat_'+id);}
 function href(c){return '/'+c.id+'/';}
 function pathId(){return location.pathname.replace(/index\.html$/,'').replace(/^\/+|\/+$/g,'');}
 function focusMain(){try{app.focus({preventScroll:true});}catch(e){}}
 function go(url,from){
- function run(){history.pushState(null,'',url);route();window.scrollTo(0,0);focusMain();if(vtPending){var b=$('h1 .ab');if(b)b.style.viewTransitionName='abx';}}
- var vb=from&&from.querySelector&&from.querySelector('.ab'),de=document.documentElement;
- if(document.startViewTransition&&!reduced()){try{if(vb){vtPending=true;vb.style.viewTransitionName='abx';}de.setAttribute('data-vtd','fwd');var vt=document.startViewTransition(run);vt.finished.then(done,done);return;}catch(e){de.removeAttribute('data-vtd');}}
- run();function done(){vtPending=false;de.removeAttribute('data-vtd');var b=$('h1 .ab');if(b)b.style.viewTransitionName='';}}
+ function run(){history.pushState(null,'',url);route();window.scrollTo(0,0);focusMain();if(vtPending){var b=$('h1 .ab');if(b)b.style.viewTransitionName='abx';var wk=$('.work');if(wk&&vcard)wk.style.viewTransitionName='cardx';}}
+ var vb=from&&from.querySelector&&from.querySelector('.ab'),de=document.documentElement,vcard=from&&from.classList&&from.classList.contains('card')?from:null;
+ if(document.startViewTransition&&!reduced()){try{if(vb){vtPending=true;vb.style.viewTransitionName='abx';}if(vcard)vcard.style.viewTransitionName='cardx';de.setAttribute('data-vtd','fwd');var vt=document.startViewTransition(run);vt.finished.then(done,done);return;}catch(e){de.removeAttribute('data-vtd');}}
+ run();function done(){vtPending=false;de.removeAttribute('data-vtd');var b=$('h1 .ab');if(b)b.style.viewTransitionName='';var wk=$('.work');if(wk)wk.style.viewTransitionName='';if(vcard)vcard.style.viewTransitionName='';}}
 function card(c){return h('a',{class:'card',href:href(c),'data-nav':'1'},[h('div',{class:'row'},[badge(c),h('h3',{text:c.name})]),h('p',{text:c.desc}),h('span',{class:'go','aria-hidden':'true',text:'→'})]);}
 function lists(){var f=[],r=[];try{f=JSON.parse(store.get('ga-fav')||'[]');r=JSON.parse(store.get('ga-rec')||'[]');}catch(e){}return{fav:f.filter(function(i){return G.byId[i];}),rec:r.filter(function(i){return G.byId[i];})};}
 function setList(k,a){store.set(k,JSON.stringify(a));}
@@ -1500,6 +1719,7 @@ function showHome(){cur_c=null;clearInterval(timer);cancelAnimationFrame(tw);doc
  app.appendChild(h('section',{class:'hero'},[copyCol,miniEmi()]));
  mountSearch(hq,'qh');
  app.appendChild(h('ul',{class:'trust'},[['lock',t('tr1')],['x',t('tr2')],['dev',t('tr3')],['off',t('tr4')]].map(function(x){var d={lock:'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z',x:'M5 5l14 14M19 5L5 19',dev:'M9 3h6a1 1 0 011 1v16a1 1 0 01-1 1H9a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2',off:'M3 12h4l2-5 4 10 2-5h6'}[x[0]];return h('li',null,[icon(d,18),h('span',{text:x[1]})]);})));
+ app.appendChild(cotd());ambient(null);
  var chips=h('div',{class:'chips',role:'group','aria-label':t('all')}),host=h('div');
  app.appendChild(h('div',{class:'chipbar'},[chips]));app.appendChild(host);
  function section(title,list,count){if(!list.length)return;host.appendChild(h('section',{class:'sec'},[h('h2',null,[title,count?h('span',{text:count}):null]),h('div',{class:'grid'},list.map(card))]));}
@@ -1547,7 +1767,7 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
  app.textContent='';
  var usp=new URLSearchParams(location.search),cmp=usp.get('cmp')==='1',init=stateFromUrl(c,''),initB=stateFromUrl(c,'b.'),vals={},valsB={},elsA={},elsB={},lastHero=null,lastText='';
  c.fields.forEach(function(f){vals[f.id]=init[f.id]!=null?init[f.id]:defOf(c,f);valsB[f.id]=initB[f.id]!=null?initB[f.id]:defOf(c,f);});
- var lastCtx=null,prevVals=null,prevTxt=null,lastCharts=[],sIO=null,inf=usp.get('inf'),real=G.REAL[c.id]||null,infOn=!!(real&&inf!=null),infR=(inf!=null&&isFinite(parseFloat(inf)))?parseFloat(inf):(parseFloat(store.get('ga-infr')||'')||(curSym()==='₹'?6:3));
+ var fp=null,fOpen=false,wfPrev=null,lastCtx=null,prevVals=null,prevTxt=null,lastCharts=[],sIO=null,inf=usp.get('inf'),real=G.REAL[c.id]||null,infOn=!!(real&&inf!=null),infR=(inf!=null&&isFinite(parseFloat(inf)))?parseFloat(inf):(parseFloat(store.get('ga-infr')||'')||(curSym()==='₹'?6:3));
  var out=h('div',{id:'out'}),timerRun;function later(){clearTimeout(timerRun);timerRun=setTimeout(run,90);}
 
 
@@ -1569,7 +1789,7 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
    box.appendChild(el);if(u)box.appendChild(h('span',{class:'suf','aria-hidden':'true',text:u}));wrap.appendChild(box);
    if(grp)el.value=groupStr0(vs[f.id]);
    var sc=slideCfg(c,f,vs);
-   if(sc){rng=h('input',{type:'range',class:'rng',min:sc[0],max:sc[1],step:sc[2],'aria-label':f.label+' '+t('slider')});wrap.appendChild(rng);
+   if(sc){rng=h('input',{type:'range',class:'rng',min:sc[0],max:sc[1],step:sc[2],'aria-label':f.label+' '+t('slider')});wrap.appendChild(rng);sliderFx(rng);
     rng.addEventListener('input',function(){var d=decs(rng.step),x=(+rng.value).toFixed(d);x=String(parseFloat(x));vs[f.id]=x;el.value=grp?groupStr0(x):x;paintRange(rng);rng.setAttribute('aria-valuetext',el.value+(u?' '+u:''));later();});
     rng._f=f;rng._pre=pre;sliderRefs.push({rng:rng,f:f,vs:vs,el:el});syncRng(rng,vs[f.id]);}
    var pv=h('div',{class:'pv',hidden:true,'aria-live':'polite'}),letters=grp||money;
@@ -1626,7 +1846,7 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
  renderWork();
  var cat=catName(c.cat),cd=G.CATS.filter(function(x){return x.id===c.cat;})[0];
  app.appendChild(h('nav',{class:'crumbs','aria-label':'Breadcrumb'},[h('a',{href:'/','data-nav':'1',text:'Ganaka'}),'›',h('a',{href:'/#'+c.cat,'data-nav':'1',text:cat})]));
- var vbadge=badge(c);if(vtPending)vbadge.style.viewTransitionName='abx';
+ ambient(cd.color);var vbadge=badge(c);if(vtPending)vbadge.style.viewTransitionName='abx';
  app.appendChild(h('h1',{class:'ttl',style:'--c1:'+cd.color},[vbadge,h('span',{text:c.name})]));app.appendChild(h('p',{class:'lede',text:c.desc}));app.appendChild(acts);app.appendChild(scnBox);app.appendChild(psum);app.appendChild(work);
  // explanations
  function buildExplain(){var ex=G.EXPLAIN[c.id],fig=h('div',{class:'xfig',hidden:true}),sec=h('section',{class:'xcard','aria-labelledby':'xq'},[h('div',{class:'xk',text:t('xcard')}),h('h2',{id:'xq',text:ex.q}),h('div',{class:'xin'},[h('ol',{class:'xsteps'},ex.s.map(function(x){return h('li',{text:x});})),fig])]);sec._fig=fig;return sec;}
@@ -1745,11 +1965,17 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
  function whatsapp(){window.open('https://wa.me/?text='+encodeURIComponent(summaryText()),'_blank','noopener');}
  var ICP={copy:'M9 9h10v11H9zM5 15V4h10',img:'M4 5h16v14H4zM9 11a1.800 1.800 0 100-3.600 1.800 1.800 0 000 3.600zM4 17l5-5 4 4 3-3 4 4',wa:'M4 20l1.300-4.200A8 8 0 1112 20a8 8 0 01-3.800-1L4 20zM9.500 8.500c-.3 1.800 1.700 4.800 4.800 5.200l1.200-1.300-1.800-.9-.8.800a4 4 0 01-1.900-1.900l.8-.8-.9-1.800z',csv:'M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19h14',print:'M7 9V4h10v5M7 17H5V9h14v8h-2M7 14h10v6H7z'};
  function ib(label,d,fn){return h('button',{type:'button',class:'abtn sm',onclick:fn},[icon(d,16),h('span',{text:label})]);}
+ function formulaPanel(v,o){if(cmp||c.live)return null;var fn=G.FORMULA[c.id],steps=null;if(fn){try{steps=fn(v,o,F);}catch(e){steps=null;}}
+  var box=h('section',{class:'fdrawer',id:'fdr','aria-label':t('fShow'),hidden:!fOpen}),inner=h('div',{class:'fin'});
+  if(steps&&steps.length){var ol=h('ol',{class:'fsteps'});steps.forEach(function(s,i){var li=h('li',{style:'--i:'+i},[h('div',{class:'ft',text:s.t}),h('code',{class:'ff',text:s.f})]);if(s.n)li.appendChild(h('code',{class:'fn',text:s.n}));li.appendChild(h('div',{class:'fr',text:'= '+s.r}));ol.appendChild(li);});inner.appendChild(ol);}
+  else{if(c.formula)inner.appendChild(h('p',{class:'ff2',text:c.formula}));var ul=h('ul',{class:'fyour'});c.fields.forEach(function(f){if(f.when){try{if(!f.when(v))return;}catch(e){}}var x=v[f.id];if(x==null||x===''||typeof x==='object')return;ul.appendChild(h('li',null,[h('span',{text:f.label}),h('b',{text:shortV(f,f.t==='c'?(x?'1':'0'):x)})]));});if(ul.children.length){inner.appendChild(h('div',{class:'fyh',text:t('fYour')}));inner.appendChild(ul);}}
+  box.appendChild(inner);return box;}
  function actionsRow(){var kids=[ib(t('copyRes'),ICP.copy,function(){copy(resText(),t('copiedRes'));}),ib(t('shareImg'),ICP.img,shareImage),ib(t('whatsapp'),ICP.wa,whatsapp),ib(t('csv'),ICP.csv,csvResult),ib(t('print'),ICP.print,function(){window.print();})];
+  if(fp){var fb=ib(t(fOpen?'fHide':'fShow'),'M4 6h16M4 12h10M4 18h6',function(){fOpen=!fOpen;fp.hidden=!fOpen;fb.setAttribute('aria-expanded',String(fOpen));fb.querySelector('span').textContent=t(fOpen?'fHide':'fShow');});fb.setAttribute('aria-expanded',String(fOpen));fb.setAttribute('aria-controls','fdr');kids.unshift(fb);}
   if(G.SCHEDULE[c.id]){kids.push(ib(t('schedCsv'),ICP.csv,csvSched));kids.push(ib(t('schedPrint'),ICP.print,printSched));}
   return h('div',{class:'ract',role:'group','aria-label':t('resultActions')},kids);}
 
- function run(){out.textContent='';clearInvalid();history.replaceState(null,'',shareUrl().replace(location.origin,''));lastText='';lastCtx=null;printSummary();
+ function run(){out.textContent='';clearInvalid();c.fields.forEach(function(f){if(!f.when)return;[[vals,elsA],[valsB,elsB]].forEach(function(p){var e=p[1][f.id],w=e&&e.closest&&e.closest('.fld'),vv={};if(!w)return;c.fields.forEach(function(g){var x=p[0][g.id];vv[g.id]=g.t==='n'?parseNum(x):x;});var ok=true;try{ok=!!f.when(vv);}catch(er){}w.hidden=!ok;});});history.replaceState(null,'',shareUrl().replace(location.origin,''));lastText='';lastCtx=null;printSummary();
   var A=evalCalc(vals);
   function noBar(){if(sIO)sIO.disconnect();sbar.hidden=true;}
   if(cmp){var B=evalCalc(valsB);if(A.bad)markInvalid(elsA,A.bad);if(B.bad)markInvalid(elsB,B.bad);lastCharts=[];noBar();renderCompare(A,B);return;}
@@ -1773,8 +1999,9 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
   lastHero={label:hero.label,value:hero.value};
   var nd=nudges(A.v);if(nd)out.appendChild(nd);
   var rest=res.filter(function(r){return r!==hero;});if(rest.length){var g=h('div',{class:'res'});rest.forEach(function(r){var vv=h('div',{class:'v'+(r.kind==='pre'?' pre':''),text:fmt(r)});g.appendChild(h('div',null,[h('div',{class:'l',text:r.label}),vv]));lastText+=r.label+': '+fmt(r).replace(/\n/g,' ')+'\n';});out.appendChild(g);}
-  out.appendChild(actionsRow());
+  fp=formulaPanel(A.v,o0);out.appendChild(actionsRow());if(fp)out.appendChild(fp);
   if(o.chart||o.chart2){var cw=h('div',{class:'charts'}),nc=[];[o.chart,o.chart2].forEach(function(ch,i){if(!ch)return;var b=chart(ch,lastCharts[i]);cw.appendChild(b);nc[i]=b._st;});lastCharts=nc;out.appendChild(cw);}else lastCharts=[];
+  if(o.waterfall){var wf=waterfall(o.waterfall,wfPrev);wfPrev=wf._st;out.appendChild(wf);}else wfPrev=null;
   if(o.table)out.appendChild(table(o.table));
   if(nom)out.appendChild(h('p',{class:'note',text:t('inflNote')}));
   if(o.note)out.appendChild(h('p',{class:'note',text:o.note}));
@@ -1785,13 +2012,62 @@ function showCalc(c){cur_c=c;clearInterval(timer);cancelAnimationFrame(tw);docum
   announce(hero.label+': '+fmt(hero));}
  function wordsOf(v){var neg=v<0,a=Math.abs(v),r=Math.round(a*100)/100,ip=Math.floor(r+1e-9),fr=Math.round((r-ip)*100),w=G.words(ip,fmtMode()==='in'),s=curSym().trim(),U={'₹':['rupees','paise'],'$':['dollars','cents'],'€':['euros','cents'],'£':['pounds','pence']}[s];
   if(ip===0)w='zero';var o=w;if(U)o+=' '+U[0];if(fr>0){o+=' and '+G.words(fr,false)+(U?' '+U[1]:' hundredths');}o=o.charAt(0).toUpperCase()+o.slice(1);return(neg?'Minus '+o.charAt(0).toLowerCase()+o.slice(1):o);}
- buildRtools();run();if(c.live)timer=setInterval(run,1000);}
+ buildRtools();if(/^(graph|matrix)$/.test(c.id)&&!reduced()&&!SKEL[c.id]){SKEL[c.id]=1;out.appendChild(h('div',{class:'skel','aria-hidden':'true'},[h('i'),h('i'),h('i')]));setTimeout(function(){if(cur_c===c)run();},170);}else run();if(c.live)timer=setInterval(run,1000);}
+
+// ---------- waterfall: where income goes (tax), with tabs that morph between regimes
+function waterfall(w,prev){var fig=h('figure',{class:'wfall'}),tabs=h('div',{class:'wtabs',role:'group','aria-label':t('wfTitle')}),box=h('div',{class:'wbox'}),st={cur:prev&&prev.cur!=null&&w.tabs[prev.cur]?prev.cur:(w.first||0),bars:prev?prev.bars:[]},raf=0,W=640,H=250,TP=24,BT=38,ih=H-TP-BT;
+ fig.appendChild(h('div',{class:'wfh'},[h('strong',{text:t('wfTitle')}),tabs]));fig.appendChild(box);fig.appendChild(h('figcaption',{text:t('wfCap')}));
+ function geo(steps){var level=0,raw=[],max=1;steps.forEach(function(s){var top,bot;if(s.kind==='start'||s.kind==='end'){bot=0;top=s.value;level=s.value;}else if(s.kind==='add'||s.kind==='up'){bot=level;top=level+s.value;level=top;}else{top=level;bot=level-s.value;level=bot;}raw.push([top,bot]);if(top>max)max=top;});return raw.map(function(r){return{y1:TP+ih-r[0]/max*ih,y2:TP+ih-r[1]/max*ih};});}
+ function draw(animate){var steps=w.tabs[st.cur][1],to=geo(steps),n=steps.length,gap=(W-12)/n,bw=Math.min(66,gap*.64),svg=sv('svg',{viewBox:'0 0 '+W+' '+H,role:'img',class:'wf'}),els=[];
+  svg.setAttribute('aria-label',w.tabs[st.cur][0]+': '+steps.map(function(s){return s.label+' '+compact(s.value,'cur');}).join(', '));
+  svg.appendChild(sv('line',{x1:6,x2:W-6,y1:H-BT,y2:H-BT,class:'wbase'}));
+  steps.forEach(function(s,i){var x=6+gap*i+(gap-bw)/2,r=sv('rect',{x:x,y:to[i].y2,width:bw,height:0,rx:4,class:'wb '+s.kind}),vt=sv('text',{x:x+bw/2,y:to[i].y1-6,'text-anchor':'middle',class:'wv'}),lt=sv('text',{x:x+bw/2,y:H-18,'text-anchor':'middle',class:'wl'});
+   vt.textContent=(s.kind==='sub'||s.kind==='down'?'−':s.kind==='add'||s.kind==='up'?'+':'')+compact(s.value,'cur');lt.textContent=s.label;svg.appendChild(r);svg.appendChild(vt);svg.appendChild(lt);els.push({r:r,vt:vt});});
+  box.textContent='';box.appendChild(svg);
+  var from=st.bars,tot=(reduced()||!animate)?0:560+n*60;
+  function paint(k){els.forEach(function(e,i){var f=from[i]||{y1:to[i].y2,y2:to[i].y2},p=tot?Math.max(0,Math.min(1,(k*tot-i*60)/560)):1,q=1-Math.pow(1-p,3),y1=f.y1+(to[i].y1-f.y1)*q,y2=f.y2+(to[i].y2-f.y2)*q;e.r.setAttribute('y',y1);e.r.setAttribute('height',Math.max(0,y2-y1));e.vt.setAttribute('y',y1-6);e.vt.style.opacity=p;});}
+  cancelAnimationFrame(raf);if(!tot){paint(1);}else{var t0=performance.now();(function stp(now){var k=Math.min(1,(now-t0)/tot);paint(k);if(k<1)raf=requestAnimationFrame(stp);})(t0);}
+  st.bars=to;}
+ w.tabs.forEach(function(tb,i){tabs.appendChild(h('button',{type:'button',class:'wtab','aria-pressed':String(i===st.cur),text:tb[0]+(i===w.first?' ✓':''),onclick:function(){st.cur=i;[].forEach.call(tabs.children,function(x,j){x.setAttribute('aria-pressed',String(j===i));});draw(true);}}));});
+ draw(true);fig._st=st;return fig;}
+// ---------- calculator of the day: same pick for everyone on the same local date, works offline
+function cotd(){var pool=G.CALCS.filter(function(c){return!c.live&&!/^(random|countdown|unix-time|calculator|scientific|graph|matrix|text-case|roman)$/.test(c.id);}),d=new Date(),x=d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+ x=Math.imul((x>>>16)^x,0x45d9f3b)>>>0;x=Math.imul((x>>>16)^x,0x45d9f3b)>>>0;x=((x>>>16)^x)>>>0;var c=pool[x%pool.length],ex=null;try{ex=exampleFor(c);}catch(e){}
+ return h('section',{class:'cotd','aria-labelledby':'cotdh'},[h('div',{class:'cotd-k'},[h('span',{id:'cotdh',text:t('cotd')}),h('span',{class:'cotd-d',text:d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'short'})})]),
+  h('a',{class:'cotd-c',href:href(c),'data-nav':'1'},[badge(c),h('div',{class:'cotd-t'},[h('h3',{text:c.name}),h('p',{text:c.desc}),ex?h('p',{class:'cotd-ex'},[ex.label+': ',h('b',{text:ex.value})]):null]),h('span',{class:'go','aria-hidden':'true',text:'→'})])]);}
+// ---------- motion helpers
+var SKEL={};
+function ambient(color){document.documentElement.style.setProperty('--amb',color||'#ffb400');}
+function magnetic(){try{if(!matchMedia('(hover:hover) and (pointer:fine)').matches)return;}catch(e){return;}var el=null;
+ document.addEventListener('pointermove',function(e){if(reduced())return;var m=e.target.closest&&e.target.closest('.ract .abtn,.go2');if(el&&el!==m){el.style.transform='';el=null;}if(!m)return;el=m;var r=m.getBoundingClientRect(),dx=(e.clientX-(r.left+r.width/2))/r.width,dy=(e.clientY-(r.top+r.height/2))/r.height;m.style.transform='translate('+(dx*7).toFixed(1)+'px,'+(dy*5).toFixed(1)+'px)';},{passive:true});
+ document.addEventListener('pointerout',function(e){if(el&&e.target===el){el.style.transform='';el=null;}});}
+function cardGlow(){document.addEventListener('pointermove',function(e){var cd=e.target.closest&&e.target.closest('.card,.cotd-c');if(!cd)return;var r=cd.getBoundingClientRect();cd.style.setProperty('--mx',(e.clientX-r.left)+'px');cd.style.setProperty('--my',(e.clientY-r.top)+'px');},{passive:true});}
+var AC=null,lastTick=0;
+function tick(force){if(!force&&store.get('ga-tick')!=='on')return;var n=performance.now();if(!force&&n-lastTick<28)return;lastTick=n;try{if(navigator.vibrate)navigator.vibrate(3);AC=AC||new(window.AudioContext||window.webkitAudioContext)();var o=AC.createOscillator(),g=AC.createGain();o.type='square';o.frequency.value=1400;g.gain.value=.015;o.connect(g);g.connect(AC.destination);o.start();g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+.025);o.stop(AC.currentTime+.03);}catch(e){}}
+function sliderFx(r){var lx=0,lt=0,vx=0,down=false,raf=0;
+ r.addEventListener('pointerdown',function(e){down=true;lx=e.clientX;lt=performance.now();vx=0;cancelAnimationFrame(raf);});
+ r.addEventListener('pointermove',function(e){if(!down)return;var n=performance.now(),dt=n-lt;if(dt>0)vx=.75*vx+.25*((e.clientX-lx)/dt);lx=e.clientX;lt=n;});
+ function end(){if(!down)return;down=false;if(reduced()||Math.abs(vx)<1)return;var w=r.getBoundingClientRect().width||1,mn=+r.min,mx=+r.max,stp=+r.step||1,val=+r.value,v=vx,dec=(String(stp).split('.')[1]||'').length;
+  (function f(){v*=.92;if(Math.abs(v)<.06)return;val=Math.max(mn,Math.min(mx,val+v*16/w*(mx-mn)));var sn=+(Math.round((val-mn)/stp)*stp+mn).toFixed(dec);if(sn!==+r.value){r.value=sn;r.dispatchEvent(new Event('input',{bubbles:true}));}if(val>mn&&val<mx)raf=requestAnimationFrame(f);})();}
+ r.addEventListener('pointerup',end);r.addEventListener('pointercancel',end);r.addEventListener('input',function(){tick();});}
+function scrollRing(){var C=2*Math.PI*15,fg=sv('circle',{cx:18,cy:18,r:15,class:'rf','stroke-dasharray':C,'stroke-dashoffset':C}),b=h('button',{type:'button',class:'sring','aria-label':t('toTop'),tabindex:'-1',onclick:function(){window.scrollTo({top:0,behavior:reduced()?'auto':'smooth'});}},[(function(){var s=sv('svg',{viewBox:'0 0 36 36','aria-hidden':'true'});s.appendChild(sv('circle',{cx:18,cy:18,r:15,class:'rb'}));s.appendChild(fg);s.appendChild(sv('path',{d:'M12 20l6-6 6 6',class:'ra'}));return s;})()]);
+ document.body.appendChild(b);function upd(){var de=document.documentElement,mx=de.scrollHeight-innerHeight,p=mx>0?Math.min(1,window.scrollY/mx):0,on=window.scrollY>500;fg.setAttribute('stroke-dashoffset',C*(1-p));b.classList.toggle('on',on);b.tabIndex=on?0:-1;}
+ window.addEventListener('scroll',upd,{passive:true});window.addEventListener('resize',upd);upd();}
+function installNudge(){var standalone=false;try{standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;}catch(e){}
+ try{if(!sessionStorage.getItem('ga-vs')){sessionStorage.setItem('ga-vs','1');store.set('ga-visits',String((parseInt(store.get('ga-visits')||'0',10)||0)+1));}}catch(e){}
+ var dp=null,box=null;function hide(){if(box){box.remove();box=null;}}
+ function maybe(){if(standalone||store.get('ga-inst')||store.get('ga-instno')||box)return;if((parseInt(store.get('ga-visits')||'0',10)||0)<2)return;var ios=/iphone|ipad|ipod/i.test(navigator.userAgent)&&!window.MSStream;if(!dp&&!ios)return;
+  setTimeout(function(){if(box||standalone)return;box=h('div',{class:'inst',role:'dialog','aria-label':t('installTitle')},[h('b',{class:'ia'},[mark()]),h('div',{class:'it'},[h('strong',{text:t('installTitle')}),h('p',{text:dp?t('installBody'):t('installIos')})]),
+   dp?h('button',{type:'button',class:'abtn pri',text:t('install'),onclick:function(){var p=dp;dp=null;hide();p.prompt();}}):null,h('button',{type:'button',class:'abtn sm',text:t('later'),onclick:function(){store.set('ga-instno','1');hide();}})]);document.body.appendChild(box);},2500);}
+ window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();dp=e;maybe();});
+ window.addEventListener('appinstalled',function(){dp=null;hide();store.set('ga-inst','1');toast(t('installed'));});
+ maybe();}
 
 // ---------- charts and table
 var PAL=['#2456b8','#e63e2d','#1a7a48','#c78b00','#6a3fc0','#0a6f7d'];
 function niceStep(max,n){var raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p;}
 function anim(dur,fn){var t0=performance.now();(function step(now){var k=Math.min(1,(now-t0)/dur);fn(1-Math.pow(1-k,3));if(k<1)requestAnimationFrame(step);})(t0);}
-function celebrate(host,msg){if(msg)toast(msg);if(reduced())return;var c=h('div',{class:'confetti','aria-hidden':'true'}),cols=['#ffb400','#e63e2d','#1a7a48','#2456b8','#6a3fc0'];for(var i=0;i<18;i++){var s=h('i'),a=i/18*Math.PI*2+Math.random()*.4,d=60+Math.random()*70;s.style.setProperty('--x',Math.cos(a)*d+'px');s.style.setProperty('--y',Math.sin(a)*d-30+'px');s.style.setProperty('--r',Math.round(Math.random()*540-270)+'deg');s.style.background=cols[i%5];s.style.animationDelay=Math.round(Math.random()*80)+'ms';c.appendChild(s);}host.appendChild(c);setTimeout(function(){c.remove();},1400);}
+function celebrate(host,msg){if(msg)toast(msg);if(reduced())return;var kind=cur_c&&cur_c.cat,c=h('div',{class:'confetti '+(kind==='fin'?'coins':kind==='health'?'leaves':kind==='tech'?'sparks':''),'aria-hidden':'true'}),cols=kind==='fin'?['#ffb400','#ffd04d','#e09a00']:kind==='health'?['#1a7a48','#4caf7a','#8bd3a8']:kind==='tech'?['#2456b8','#6a3fc0','#0a6f7d']:['#ffb400','#e63e2d','#1a7a48','#2456b8','#6a3fc0'];for(var i=0;i<18;i++){var s=h('i'),a=i/18*Math.PI*2+Math.random()*.4,d=60+Math.random()*70;s.style.setProperty('--x',Math.cos(a)*d+'px');s.style.setProperty('--y',Math.sin(a)*d-30+'px');s.style.setProperty('--r',Math.round(Math.random()*540-270)+'deg');s.style.background=cols[i%cols.length];s.style.animationDelay=Math.round(Math.random()*80)+'ms';c.appendChild(s);}host.appendChild(c);setTimeout(function(){c.remove();},1400);}
 function chart(ch,prev){var box=h('figure',{class:'chart '+ch.type}),tip=h('div',{class:'tip',hidden:true,'aria-live':'polite'}),morph=!reduced()&&!document.hidden;
  function place(x,y){var r=box.getBoundingClientRect(),w=tip.offsetWidth||140;var L=Math.max(4,Math.min(r.width-w-4,x-w/2));tip.style.left=L+'px';tip.style.top=Math.max(0,y-tip.offsetHeight-12)+'px';}
  if(ch.type==='donut'){var tot=ch.data.reduce(function(a,d){return a+Math.max(0,d[1]);},0)||1,svg=sv('svg',{viewBox:'0 0 120 120',role:'img','aria-label':ch.data.map(function(d){return d[0]+' '+Math.round(d[1]/tot*100)+'%';}).join(', ')}),R=44,tgt=ch.data.map(function(d){return Math.max(0,d[1])/tot;});
@@ -1873,6 +2149,10 @@ function diagram(kind,v,o){var W=320,H=150,s=sv('svg',{viewBox:'0 0 '+W+' '+H,ro
  else if(kind==='infl'){var a=v.a,nw=o.res[1].value;if(!(a>0)||!isFinite(nw))return null;var w2=Math.max(6,Math.min(1,nw/a)*260);T(30,36,'Today: '+F('cur',a)+' buys 100%','start','dl');B(30,42,260,28,PAL[0]);T(30,100,'In '+v.y+' years the same money buys about '+Math.round(nw/a*100)+'%','start','dl');B(30,106,w2,28,PAL[1]);lab='What the same money buys today and after inflation.';}
  else if(kind==='slabs'){var sl=G.TAX.newSlabs,ti=o.res[4]&&o.res[4].value;if(!isFinite(ti))return null;var cw=40,mxr=.30;sl.forEach(function(q,k){var hh=q[1]===0?4:q[1]/mxr*78;B(14+k*cw,110-hh,cw-4,hh,PAL[0],3);T(14+k*cw+(cw-4)/2,110-hh-5,Math.round(q[1]*100)+'%','middle','dt');T(14+k*cw+(cw-4)/2,126,(isFinite(q[0])?'₹'+q[0]/1e5+'L':'above'),'middle','dl');});
   var k2=0;while(k2<sl.length-1&&ti>sl[k2][0])k2++;var lo=k2?sl[k2-1][0]:0,hi=isFinite(sl[k2][0])?sl[k2][0]:lo+400000,mxk=14+k2*cw+Math.max(0,Math.min(1,(ti-lo)/(hi-lo)))*(cw-4);s.appendChild(sv('path',{d:'M'+mxk+' 18l-6-10h12z',fill:PAL[1]}));T(Math.max(60,Math.min(260,mxk)),8,'Your taxable income','middle','dl');lab='Each slice of income is taxed at its own rate (new regime). Your taxable income is marked.';}
+ else if(kind==='cgt'){var gn=o.res[1]&&o.res[1].value,tx=o.res[0].value;if(!(gn>0))return null;var kp=Math.max(0,gn-tx),w1=kp/gn*260;T(30,36,'Your gain: '+F('cur',gn),'start','dl');B(30,44,w1,30,PAL[2]);B(30+w1,44,260-w1,30,PAL[1]);if(w1>70)T(30+w1/2,64,'You keep','middle','dw');if(260-w1>40)T(30+w1+(260-w1)/2,64,'Tax','middle','dw');
+  var tl=o.res[2]&&String(o.res[2].value);T(30,112,tl?(tl+' gain: the holding period sets the rate'):'','start','dl');lab='How much of your gain you keep and how much goes to tax.';}
+ else if(kind==='afford'){var ln=o.res[1].value,dn=o.res[3].value,cs=o.res[4].value,tt=ln+dn+cs;if(!(tt>0))return null;var x0=30;[['Loan',ln,PAL[0]],['Down payment',dn,PAL[2]],['Costs',cs,PAL[3]]].forEach(function(p){var ww=p[1]/tt*260;B(x0,44,ww,30,p[2],3);if(ww>60)T(x0+ww/2,64,p[0],'middle','dw');x0+=ww;});T(30,36,'Money needed for the home: '+F('cur',tt),'start','dl');T(30,112,'The bank lends the loan. You pay the rest from savings.','start','dl');lab='Where the money for the home comes from: loan, down payment and buying costs.';}
+ else if(kind==='stamp'){var pr=v.price,sd=o.res[1].value,rg=o.res[2].value,t3=pr+sd+rg;if(!(t3>0))return null;var wp=pr/t3*260,ws=Math.max(3,sd/t3*260),wr=Math.max(3,rg/t3*260);T(30,36,'Price plus charges: '+F('cur',t3),'start','dl');B(30,44,wp,30,PAL[0],3);B(30+wp,44,ws,30,PAL[1],3);B(30+wp+ws,44,wr,30,PAL[3],3);T(30+wp/2,64,'Price','middle','dw');T(30,112,'Stamp duty '+F('cur',sd)+' · Registration '+F('cur',rg),'start','dl');lab='The property price with stamp duty and registration added on top.';}
  else return null;
  s.setAttribute('aria-label',lab);s.appendChild(sv('title',null,[]));s.lastChild.textContent=lab;return s;}
 
@@ -1896,7 +2176,8 @@ function buildChrome(){var hd=$('#hdr');hd.textContent='';
   sel('s-cur',t('currency'),[['₹','₹ INR'],['$','$ USD'],['€','€ EUR'],['£','£ GBP'],['¥','¥ JPY / CNY'],['AED ','AED'],['',t('nocur')]],set.cur,function(v){set.cur=v;set.cu=true;save();rerun();}).forEach(function(e){panel.appendChild(e);});
   sel('s-fmt',t('numfmt'),[['in',t('indian')],['intl',t('intl')]],set.fmt,function(v){set.fmt=v;set.fu=true;save();rerun();}).forEach(function(e){panel.appendChild(e);});
   segment(t('theme'),[['light',t('light')],['dark',t('dark')],['new',t('new')]],function(){return set.theme;},function(k,ev){themeTo(k,ev);});
-  segment(t('motion'),[['auto',t('motionAuto')],['off',t('motionOff')]],function(){return set.motion;},function(k){set.motion=k;save();applyMotion();});}
+  segment(t('motion'),[['auto',t('motionAuto')],['off',t('motionOff')]],function(){return set.motion;},function(k){set.motion=k;save();applyMotion();});
+  segment(t('tkLbl'),[['off',t('tkOff')],['on',t('tkOn')]],function(){return store.get('ga-tick')==='on'?'on':'off';},function(k){store.set('ga-tick',k);if(k==='on')tick(true);});}
  build();
  function close(f){panel.hidden=true;btn.setAttribute('aria-expanded','false');if(f)btn.focus();}
  btn.addEventListener('click',function(){var o=panel.hidden;panel.hidden=!o;btn.setAttribute('aria-expanded',String(o));if(o)$('select',panel).focus();});
@@ -1917,7 +2198,7 @@ function init(){app=$('#app');applyTheme();applyLang();applyMotion();
  document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[data-nav]');if(!a||e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();var u=a.getAttribute('href');go(u,a);});
  window.addEventListener('popstate',function(){var de=document.documentElement;if(document.startViewTransition&&!reduced()){try{de.setAttribute('data-vtd','back');var vt=document.startViewTransition(route);vt.finished.then(function(){de.removeAttribute('data-vtd');},function(){de.removeAttribute('data-vtd');});return;}catch(e){de.removeAttribute('data-vtd');}}route();});
  document.addEventListener('keydown',function(e){var tg=e.target,typing=tg&&/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName);if((e.key==='/'&&!typing)||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();var i=$('#hq').style.display==='none'?$('#qh'):$('#qs');if(i)i.focus();}});
- route();
+ route();magnetic();cardGlow();scrollRing();installNudge();
  if('serviceWorker' in navigator&&location.protocol==='https:'||location.hostname==='localhost'){try{navigator.serviceWorker.register('/sw.js');}catch(e){}}}
 G.init=init;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',init);
