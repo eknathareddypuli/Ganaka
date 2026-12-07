@@ -3,7 +3,7 @@ const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const SRC=path.join(__dirname,'src'),OUT=path.resolve(process.env.GANAKA_OUT||path.join(__dirname,'..'));
 const BASE=process.env.GANAKA_BASE||'https://ganaka.eknathalabs.com';
 globalThis.G=globalThis.G||{};
-const FILES=['core','c-fin','c-biz','c-health','c-edu','c-math','c-date','c-conv','c-travel','c-tech','content','say','extras','i18n'];
+const FILES=['core','c-fin','c-india','c-biz','c-health','c-edu','c-math','c-date','c-conv','c-travel','c-tech','content','say','extras','more','i18n'];
 FILES.forEach(f=>require(path.join(SRC,f+'.js')));
 const G=globalThis.G;
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -75,7 +75,7 @@ G.CALCS.forEach(c=>{const url=`${BASE}/${c.id}/`;
 // sitemap, robots, manifest, icon, sw
 fs.writeFileSync(path.join(OUT,'sitemap.xml'),`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['',...G.CALCS.map(c=>c.id+'/')].map(p=>`<url><loc>${BASE}/${p}</loc></url>`).join('\n')}\n</urlset>\n`);
 fs.writeFileSync(path.join(OUT,'robots.txt'),`User-agent: *\nAllow: /\nSitemap: ${BASE}/sitemap.xml\n`);
-fs.writeFileSync(path.join(OUT,'site.webmanifest'),JSON.stringify({name:'Ganaka',short_name:'Ganaka',description:'Free calculators that work offline',start_url:'/',scope:'/',display:'standalone',background_color:'#fff9ee',theme_color:'#1c1b4b',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}]}));
+fs.writeFileSync(path.join(OUT,'site.webmanifest'),JSON.stringify({name:'Ganaka',short_name:'Ganaka',description:'Free calculators that work offline',id:'/',start_url:'/?source=pwa',scope:'/',display:'standalone',display_override:['standalone','minimal-ui'],orientation:'any',lang:'en',categories:['finance','utilities','productivity'],shortcuts:[['emi','EMI Calculator','EMI'],['sip','SIP Calculator','SIP'],['income-tax-india','Income Tax (India)','Tax'],['capital-gains-india','Capital Gains Tax','Gains'],['home-loan-affordability','Home Loan Affordability','Home loan'],['bmi','BMI Calculator','BMI']].filter(x=>G.byId[x[0]]).map(x=>({name:x[1],short_name:x[2],description:G.byId[x[0]].desc,url:'/'+x[0]+'/?source=shortcut',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'}]})),screenshots:[{src:'/assets/shots/desktop.png',sizes:'1280x800',type:'image/png',form_factor:'wide',label:'Ganaka on desktop'},{src:'/assets/shots/mobile.png',sizes:'390x844',type:'image/png',form_factor:'narrow',label:'Ganaka on mobile'}],background_color:'#fff9ee',theme_color:'#1c1b4b',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}]}));
 fs.writeFileSync(path.join(OUT,'favicon.svg'),`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1c1b4b"/><rect x="6" y="6" width="52" height="52" rx="10" fill="#ffb400"/><path d="${G.MARK}" fill="#1c1b4b"/></svg>\n`);
 const pre=['/','/app.js?v='+ver,'/app.css?v='+ver,'/favicon.svg','/site.webmanifest',...G.CALCS.map(c=>'/'+c.id+'/'),...['poppins-latin-400-normal','poppins-latin-600-normal','poppins-latin-700-normal','poppins-latin-800-normal','jetbrains-mono-latin-400-normal','inter-latin-wght-normal'].map(f=>`/assets/fonts/${f}.woff2`)];
 fs.writeFileSync(path.join(OUT,'sw.js'),`const V='ganaka-${ver}',PRE=${JSON.stringify(pre)};

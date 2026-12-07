@@ -14,8 +14,10 @@ G.TAX={fy:'FY 2026-27 (AY 2027-28)',
  newStd:75000,oldStd:50000,newRebateLimit:1200000,newRebate:60000,oldRebateLimit:500000,oldRebate:12500,cess:.04,
  surNew:[[5000000,0],[10000000,.10],[20000000,.15],[Infinity,.25]],
  surOld:[[5000000,0],[10000000,.10],[20000000,.15],[50000000,.25],[Infinity,.37]]};
+function wf(x,gross){var st=[];x.slices.forEach(function(sl){st.push({label:Math.round(sl.rate*100)+'% slab',value:sl.tax,kind:'add'});});if(x.rebate>0)st.push({label:'Rebate 87A',value:x.rebate,kind:'sub'});if(x.sur>0)st.push({label:'Surcharge',value:x.sur,kind:'add'});if(x.cess>0)st.push({label:'Cess',value:x.cess,kind:'add'});st.push({label:'Total tax',value:x.total,kind:'end'});return st;}
 function slabTax(inc,slabs){var t=0,prev=0;for(var i=0;i<slabs.length;i++){var up=slabs[i][0],r=slabs[i][1];if(inc>prev){t+=(Math.min(inc,up)-prev)*r;}prev=up;if(inc<=up)break;}return t;}
 function sur(tax,inc,tbl){var r=0;for(var i=0;i<tbl.length;i++){if(inc<=tbl[i][0]){r=tbl[i][1];break;}}return tax*r;}
+function slices(inc,slabs){var out=[],prev=0;for(var i=0;i<slabs.length;i++){var up=slabs[i][0],r=slabs[i][1];if(inc>prev&&r>0)out.push({rate:r,amount:Math.min(inc,up)-prev,tax:(Math.min(inc,up)-prev)*r});prev=up;if(inc<=up)break;}return out;}
 G.indiaTax=function(gross,regime,o){o=o||{};var T=G.TAX,ti,tax,rebate=0;
  if(regime==='new'){ti=Math.max(0,gross-T.newStd-(o.other||0));tax=slabTax(ti,T.newSlabs);
   if(ti<=T.newRebateLimit){rebate=Math.min(tax,T.newRebate);}
@@ -23,7 +25,7 @@ G.indiaTax=function(gross,regime,o){o=o||{};var T=G.TAX,ti,tax,rebate=0;
   tax-=rebate;var s=sur(tax,ti,T.surNew);}
  else{ti=Math.max(0,gross-T.oldStd-(o.ded||0));var sl=o.age>=80?T.oldSlabsSuper:o.age>=60?T.oldSlabsSenior:T.oldSlabs;tax=slabTax(ti,sl);
   if(ti<=T.oldRebateLimit){rebate=Math.min(tax,T.oldRebate);tax-=rebate;}var s=sur(tax,ti,T.surOld);}
- var cess=(tax+s)*T.cess;return{taxable:ti,slab:tax+rebate,rebate:rebate,tax:tax,sur:s,cess:cess,total:tax+s+cess};};
+ var cess=(tax+s)*T.cess;return{slices:slices(ti,regime==='new'?T.newSlabs:(o.age>=80?T.oldSlabsSuper:o.age>=60?T.oldSlabsSenior:T.oldSlabs)),taxable:ti,slab:tax+rebate,rebate:rebate,tax:tax,sur:s,cess:cess,total:tax+s+cess};};
 
 def({id:'emi',cat:'fin',name:'EMI Calculator',desc:'Monthly instalment, total interest and payoff schedule for any loan.',keywords:'loan home car personal installment',
  fields:[N('P','Loan amount',2500000),N('rate','Interest rate (% per year)',9,{step:.05}),N('n','Tenure',20),S('u','Tenure unit',[['y','Years'],['m','Months']])],
@@ -128,6 +130,7 @@ def({id:'income-tax-india',cat:'fin',name:'Income Tax Calculator (India)',desc:'
  calc:function(v){pos(v,['gross','ded','other']);var n=G.indiaTax(v.gross,'new',{other:v.other}),o=G.indiaTax(v.gross,'old',{ded:v.ded,age:+v.age}),b=n.total<=o.total?'New regime':'Old regime';
   return{res:[R('Better option',b,'text',{hero:1}),R('You save',Math.abs(n.total-o.total),'cur'),R('New regime tax',n.total,'cur'),R('Old regime tax',o.total,'cur'),R('New regime taxable income',n.taxable,'cur'),R('Old regime taxable income',o.taxable,'cur'),R('New regime monthly tax',n.total/12,'cur')],
    table:{title:'Breakdown',cols:['','New regime','Old regime'],kinds:['text','cur','cur'],rows:[['Taxable income',n.taxable,o.taxable],['Tax on slabs',n.slab,o.slab],['Rebate u/s 87A',-n.rebate,-o.rebate],['Surcharge',n.sur,o.sur],['Cess (4%)',n.cess,o.cess],['Total tax',n.total,o.total]]},
+   waterfall:{unit:'cur',tabs:[['New regime',wf(n,v.gross)],['Old regime',wf(o,v.gross)]],first:n.total<=o.total?0:1},
    note:'Rates are configured for '+G.TAX.fy+' and can change. Verify with the Income Tax Department before filing. Salaried individuals only; capital gains and special rates are not included.'};}});
 
 def({id:'roi',cat:'fin',name:'ROI Calculator',desc:'Return on investment as an amount, percentage and yearly rate.',keywords:'return investment gain',

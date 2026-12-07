@@ -13,7 +13,7 @@ await p.keyboard.press('Enter');await p.waitForURL('**/emi/');await p.waitForSel
 let hero=await p.textContent('.hero-res .v');console.log('EMI hero',hero);ok(/22,493/.test(hero),'EMI hero');
 // all calcs default render
 let bad=[];
-for(const c of G.CALCS){await p.goto(base+'/'+c.id+'/');await p.waitForSelector('#out > *',{timeout:5000}).catch(()=>{});const txt=await p.textContent('#out');const e=await p.locator('#out .err').count();
+for(const c of G.CALCS){await p.goto(base+'/'+c.id+'/');await p.waitForSelector('#out .hero-res, #out .err, #out .res',{timeout:5000}).catch(()=>{});const txt=await p.textContent('#out');const e=await p.locator('#out .err').count();
  if(e||/NaN|undefined|Infinity|\[object/.test(txt)||!txt.trim())bad.push([c.id,e?txt.slice(0,80):txt.match(/.{0,20}(NaN|undefined|Infinity|\[object).{0,20}/)?.[0]||'empty']);}
 console.log('bad pages',bad);ok(!bad.length,'all calculators render');
 // theme + lang

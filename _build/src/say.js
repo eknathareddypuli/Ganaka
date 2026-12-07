@@ -145,6 +145,7 @@
   }
   function pctMin(idx, k) { return function (o0) { return Math.abs(o0.res[idx].value) * (k || 0.005); }; }
   function C0(F) { return function (x) { return F('cur', x); }; }
+  G._nud = { nud: nud, pctMin: pctMin };
 
   G.NUDGE = {
     'emi': function (v, A, F) {

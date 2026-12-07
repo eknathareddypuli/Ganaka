@@ -210,6 +210,29 @@ for c in cases:
     elif id=='bdp': chk(c,'BDP (KB)',1000e6*.08/8/1024)
     elif id=='littles-law': chk(c,'Concurrent requests',800*.12);chk(c,'Servers needed',math.ceil(96/50*1.3))
     elif id=='rule-of-72': chk(c,'Rule of 72',9);chk(c,'Exact',math.log(2)/math.log(1.08))
+    elif id=='capital-gains-india':
+        b,sl,mo,a=i['buy'],i['sell'],i['mo'],i['asset'];g=sl-b-i['cost']
+        if a=='eq': tax=max(0,g-125000)*.125 if mo>12 else g*.20
+        elif a=='debt': tax=g*i['slab']/100
+        else:
+            lt=mo>24
+            if not lt: tax=g*i['slab']/100
+            else:
+                tax=g*.125
+                if a=='prop' and i['pre']=='y': tax=min(tax,max(0,sl-b*i['cii']/254)*.20)
+        chk(c,'Capital gains tax',tax*1.04)
+    elif id=='stamp-duty-india':
+        T={'ka':(5,5,1,0,0),'dl':(6,4,1,0,0),'mh_metro':(6,5,1,30000,0),'up':(7,7,1,0,10000)};m_,w_,rg_,cap,reb=T[i['st']];sp=w_ if i['who']=='f' else m_;P=i['price']
+        sd=P*sp/100-(reb if i['who']=='f' else 0);rg=P*rg_/100;rg=min(rg,cap) if cap else rg;chk(c,'Stamp duty + registration',sd+rg,1e-9)
+    elif id=='home-loan-affordability':
+        inc=i['inc']+i['co'];n_=min(i['yrs'],30,70-i['age'])*12;r_=i['rate']/1200;cap=max(0,inc*i['foir']/100-i['emi']);L=cap*(1-(1+r_)**-n_)/r_
+        def ltv(P): return .9 if P<=3e6 else (.8 if P<=7.5e6 else .75)
+        lo,hi=0,(L+i['sav'])*2+1
+        for _ in range(200):
+            mid=(lo+hi)/2
+            if mid-min(L,ltv(mid)*mid)+i['cost']/100*mid<=i['sav']: lo=mid
+            else: hi=mid
+        chk(c,'Home price you can afford',lo,1e-6);chk(c,'Income-based loan limit',L,1e-9)
     elif id=='retirement':
         yrs=30;e0=50000*12*1.06**yrs;g=1.08/1.06-1;n_=25
         corpus=sum(e0*(1.06)**k/(1.08)**k for k in range(n_));chk(c,'Corpus needed',corpus,1e-9)
